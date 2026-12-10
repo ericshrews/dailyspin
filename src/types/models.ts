@@ -1,0 +1,118 @@
+export type DataSource = 'demo' | 'spotify';
+
+export type AlbumStatus = 'unheard' | 'listened' | 'already_heard' | 'skipped';
+
+export type PopularityWeight = 'popular' | 'balanced' | 'deep_cuts';
+
+export interface TrackSummary {
+  id: string;
+  trackNumber: number;
+  name: string;
+  durationMs: number;
+}
+
+export interface Artist {
+  id: string;
+  name: string;
+  genres: string[];
+  imageUrl?: string;
+  spotifyUrl: string;
+  source: DataSource;
+  addedAt: string;
+  lastSyncedAt: string;
+}
+
+export interface Album {
+  id: string;
+  artistId: string;
+  artistName: string;
+  name: string;
+  releaseDate: string; // YYYY or YYYY-MM-DD
+  totalTracks: number;
+  durationMs: number;
+  imageUrl?: string;
+  accentColor?: string; // "r, g, b" fallback for ambient glow
+  spotifyUrl: string;
+  genres: string[];
+  popularityScore: number; // 0-100 normalized
+  tracks: TrackSummary[];
+  status: AlbumStatus;
+  source: DataSource;
+  checkedTrackIds?: string[]; // optional listening progress bookmarks
+}
+
+export interface DailyPick {
+  date: string; // YYYY-MM-DD local date
+  albumId: string;
+  reason: string;
+  revealed: boolean;
+  rerollsUsed: number;
+  rerolledIds: string[];
+  bonusAlbumIds: string[];
+  completedAt?: string;
+}
+
+export interface ListenLog {
+  id: string;
+  date: string; // YYYY-MM-DD local date
+  albumId: string;
+  artistId: string;
+  albumName: string;
+  artistName: string;
+  albumImageUrl?: string;
+  genres: string[];
+  rating: number; // 1-5
+  favoriteTrack?: string;
+  notes: string;
+  isBonus?: boolean;
+  createdAt: string;
+}
+
+export interface Milestone {
+  id: string;
+  label: string;
+  description: string;
+  unlocked: boolean;
+}
+
+export interface StreakState {
+  currentStreak: number;
+  longestStreak: number;
+  freezesAvailable: number;
+  maxFreezes: number;
+  daysUntilNextFreeze: number;
+  frozenDates: string[];
+  listenedDates: string[];
+  totalListened: number;
+  listenedToday: boolean;
+  atRiskToday: boolean;
+  milestones: Milestone[];
+}
+
+export interface AppSettings {
+  mode: DataSource;
+  spotifyClientId: string;
+  popularityWeight: PopularityWeight;
+  mixGenres: boolean;
+  excludeDeluxeLive: boolean;
+  maxDailyRerolls: number;
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  mode: 'demo',
+  spotifyClientId: '',
+  popularityWeight: 'popular',
+  mixGenres: true,
+  excludeDeluxeLive: true,
+  maxDailyRerolls: 2,
+};
+
+export interface BackupPayload {
+  version: 1;
+  exportedAt: string;
+  settings: AppSettings;
+  artists: Artist[];
+  albums: Album[];
+  dailyPicks: DailyPick[];
+  listenLogs: ListenLog[];
+}

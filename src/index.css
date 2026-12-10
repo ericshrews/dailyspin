@@ -1,0 +1,124 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --ambient-rgb: 217, 119, 6;
+  }
+
+  html,
+  body {
+    color-scheme: dark;
+    background-color: #0a090d;
+    color: #f5f2eb;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.font-display {
+  font-family: 'Fraunces', Georgia, serif;
+  font-optical-sizing: auto;
+  letter-spacing: -0.025em;
+}
+
+.font-mono-num {
+  font-family: 'Space Mono', ui-monospace, monospace;
+}
+
+/* Subtle analog studio film grain */
+.analog-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
+}
+
+/* Vinyl spin & reveal animations */
+@keyframes vinyl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sleeve-pop {
+  0% {
+    transform: scale(0.95) translateY(10px);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes pulse-glow {
+  0%, 100% {
+    opacity: 0.44;
+  }
+  50% {
+    opacity: 0.68;
+  }
+}
+
+.animate-vinyl-slow {
+  animation: vinyl-spin 16s linear infinite;
+}
+
+.animate-vinyl-fast {
+  animation: vinyl-spin 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-sleeve-pop {
+  animation: sleeve-pop 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-ambient-glow {
+  animation: pulse-glow 6s ease-in-out infinite;
+}
+
+/* Tactile vinyl grooves with subtle specular sheen */
+.vinyl-grooves {
+  background:
+    radial-gradient(circle at center, #1b1922 0%, #1b1922 18%, transparent 18.5%),
+    repeating-radial-gradient(
+      circle at center,
+      rgba(255, 255, 255, 0.065) 0px,
+      rgba(255, 255, 255, 0.065) 1px,
+      transparent 1.5px,
+      transparent 4px
+    ),
+    conic-gradient(
+      from 35deg,
+      rgba(255, 255, 255, 0.09) 0deg,
+      transparent 40deg,
+      transparent 175deg,
+      rgba(255, 255, 255, 0.07) 215deg,
+      transparent 260deg
+    ),
+    #0e0d12;
+}
+
+.sleeve-shadow {
+  box-shadow:
+    0 24px 48px -12px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.safe-pb {
+  padding-bottom: calc(5.75rem + var(--safe-bottom));
+}
+
+.nav-safe-pb {
+  padding-bottom: max(0.65rem, var(--safe-bottom));
+}

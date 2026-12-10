@@ -1,0 +1,569 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { BottomNav, type TabId } from './components/BottomNav';
+import { CompleteListenModal } from './components/CompleteListenModal';
+import { TopBar } from './components/TopBar';
+import { getDemoCatalog, getStarterDemoData } from './data/demoCatalog';
+import { toLocalDateKey } from './lib/dates';
+import { pickDailyAlbum } from './lib/recommender';
+import { fetchSpotifyAlbumTracks, fetchSpotifyArtistAlbums } from './lib/spotifyApi';
+import {
+  disconnectSpotify,
+  handleSpotifyCallback,
+  isSpotifyConnected,
+} from './lib/spotifyAuth';
+import {
+  clearAllData,
+  deleteArtistAndAlbums,
+  deleteListenLog,
+  loadAllState,
+  markInitialized,
+  parseBackup,
+  putAlbum,
+  putAlbums,
+  putArtist,
+  putDailyPick,
+  putListenLog,
+  restoreBackup,
+  saveSettings,
+  serializeBackup,
+} from './lib/storage';
+import { calculateStreaks } from './lib/streaks';
+import { ArtistsPage } from './pages/ArtistsPage';
+import { HistoryPage } from './pages/HistoryPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { TodayPage } from './pages/TodayPage';
+import {
+  DEFAULT_SETTINGS,
+  type Album,
+  type AppSettings,
+  type Artist,
+  type DailyPick,
+  type ListenLog,
+} from './types/models';
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<TabId>('today');
+  const [booting, setBooting] = useState(true);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [artists, setArtists] = useState<Artist[]>([]);
+  const [albums, setAlbums] = useState<Album[]>([]);
+  const [dailyPicks, setDailyPicks] = useState<DailyPick[]>([]);
+  const [listenLogs, setListenLogs] = useState<ListenLog[]>([]);
+  const [spotifyConnected, setSpotifyConnected] = useState(() => isSpotifyConnected());
+  const [showLogModal, setShowLogModal] = useState(false);
+  const [loadingTracks, setLoadingTracks] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const todayKey = toLocalDateKey();
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 3200);
+  }, []);
+
+  const hydrateFromDb = useCallback(async () => {
+    const state = await loadAllState();
+    let loadedSettings = state.settings;
+    let loadedArtists = state.artists;
+    let loadedAlbums = state.albums;
+    let loadedPicks = state.dailyPicks;
+    const loadedLogs = state.listenLogs;
+
+    if (!state.initialized) {
+      const starter = getStarterDemoData();
+      for (const artist of starter.artists) {
+        await putArtist(artist);
+      }
+      await putAlbums(starter.albums);
+      await saveSettings(loadedSettings);
+      await markInitialized();
+      loadedArtists = starter.artists;
+      loadedAlbums = starter.albums;
+    }
+
+    // Ensure a daily pick exists for today if we have unheard albums
+    const existingTodayPick = loadedPicks.find((p) => p.date === todayKey);
+    const albumsById = new Map(loadedAlbums.map((a) => [a.id, a]));
+
+    if (!existingTodayPick && loadedAlbums.length > 0) {
+      const picked = pickDailyAlbum({
+        albums: loadedAlbums,
+        recentPicks: loadedPicks,
+        allAlbumsById: albumsById,
+        settings: loadedSettings,
+      });
+      if (picked) {
+        const newPick: DailyPick = {
+          date: todayKey,
+          albumId: picked.album.id,
+          reason: picked.reason,
+          revealed: false,
+          rerollsUsed: 0,
+          rerolledIds: [],
+          bonusAlbumIds: [],
+        };
+        await putDailyPick(newPick);
+        loadedPicks = [...loadedPicks, newPick];
+      }
+    }
+
+    setSettings(loadedSettings);
+    setArtists(loadedArtists);
+    setAlbums(loadedAlbums);
+    setDailyPicks(loadedPicks);
+    setListenLogs(loadedLogs);
+  }, [todayKey]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const cb = await handleSpotifyCallback();
+      if (!active) return;
+      if (cb.handled) {
+        if (cb.error) {
+          showToast(cb.error);
+        } else {
+          setSpotifyConnected(true);
+          showToast('Connected to Spotify! Head to Artists to import your roster.');
+          setActiveTab('artists');
+        }
+      }
+      await hydrateFromDb();
+      if (active) setBooting(false);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [hydrateFromDb, showToast]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [activeTab]);
+
+  const albumsById = useMemo(() => new Map(albums.map((a) => [a.id, a])), [albums]);
+  const todayPick = useMemo(
+    () => dailyPicks.find((p) => p.date === todayKey) ?? null,
+    [dailyPicks, todayKey],
+  );
+  const todayAlbum = useMemo(
+    () => (todayPick ? albumsById.get(todayPick.albumId) ?? null : null),
+    [todayPick, albumsById],
+  );
+  const todayLogs = useMemo(
+    () => listenLogs.filter((l) => l.date === todayKey),
+    [listenLogs, todayKey],
+  );
+  const streak = useMemo(() => calculateStreaks(listenLogs, todayKey), [listenLogs, todayKey]);
+
+  // Lazy-load Spotify tracks for today's album if missing
+  useEffect(() => {
+    if (
+      !todayAlbum ||
+      todayAlbum.source !== 'spotify' ||
+      todayAlbum.tracks.length > 0 ||
+      !spotifyConnected
+    ) {
+      return;
+    }
+    let cancelled = false;
+    setLoadingTracks(true);
+    fetchSpotifyAlbumTracks(settings.spotifyClientId, todayAlbum)
+      .then(async ({ tracks, durationMs, popularityScore }) => {
+        if (cancelled) return;
+        const updated: Album = { ...todayAlbum, tracks, durationMs, popularityScore };
+        await putAlbum(updated);
+        setAlbums((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+      })
+      .catch(() => {
+        // Non-fatal; tracklist shows offline fallback
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingTracks(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [todayAlbum, spotifyConnected, settings.spotifyClientId]);
+
+  const ensureTodayPickFromPool = async (
+    poolAlbums: Album[],
+    currentPicks: DailyPick[],
+    overrides?: Partial<DailyPick>,
+    excludeIds: string[] = [],
+  ): Promise<DailyPick | null> => {
+    const map = new Map(poolAlbums.map((a) => [a.id, a]));
+    const picked = pickDailyAlbum({
+      albums: poolAlbums,
+      recentPicks: currentPicks.filter((p) => p.date !== todayKey),
+      allAlbumsById: map,
+      settings,
+      excludeAlbumIds: excludeIds,
+    });
+    if (!picked) return null;
+
+    const existing = currentPicks.find((p) => p.date === todayKey);
+    const nextPick: DailyPick = {
+      date: todayKey,
+      albumId: picked.album.id,
+      reason: picked.reason,
+      revealed: overrides?.revealed ?? existing?.revealed ?? true,
+      rerollsUsed: overrides?.rerollsUsed ?? existing?.rerollsUsed ?? 0,
+      rerolledIds: overrides?.rerolledIds ?? existing?.rerolledIds ?? [],
+      bonusAlbumIds: overrides?.bonusAlbumIds ?? existing?.bonusAlbumIds ?? [],
+      completedAt: overrides?.completedAt,
+    };
+    await putDailyPick(nextPick);
+    setDailyPicks((prev) => [...prev.filter((p) => p.date !== todayKey), nextPick]);
+    return nextPick;
+  };
+
+  const handleReveal = async () => {
+    if (!todayPick) return;
+    const updated: DailyPick = { ...todayPick, revealed: true };
+    await putDailyPick(updated);
+    setDailyPicks((prev) => prev.map((p) => (p.date === todayKey ? updated : p)));
+  };
+
+  const handleReroll = async () => {
+    if (!todayPick || !todayAlbum) return;
+    if (todayPick.rerollsUsed >= settings.maxDailyRerolls) {
+      showToast('No rerolls left today — commit to this spin or mark Already Heard!');
+      return;
+    }
+    const nextExcluded = Array.from(new Set([...todayPick.rerolledIds, todayAlbum.id]));
+    const next = await ensureTodayPickFromPool(
+      albums,
+      dailyPicks,
+      {
+        revealed: true,
+        rerollsUsed: todayPick.rerollsUsed + 1,
+        rerolledIds: nextExcluded,
+      },
+      nextExcluded,
+    );
+    if (!next) {
+      showToast('No other unheard albums available to reroll into.');
+    }
+  };
+
+  const handleAlreadyHeard = async () => {
+    if (!todayPick || !todayAlbum) return;
+    const updatedAlbum: Album = { ...todayAlbum, status: 'already_heard' };
+    await putAlbum(updatedAlbum);
+    const nextAlbums = albums.map((a) => (a.id === updatedAlbum.id ? updatedAlbum : a));
+    setAlbums(nextAlbums);
+
+    const next = await ensureTodayPickFromPool(
+      nextAlbums,
+      dailyPicks,
+      { revealed: true },
+      [...todayPick.rerolledIds, updatedAlbum.id],
+    );
+    showToast(
+      next
+        ? `Marked "${todayAlbum.name}" as heard. Fresh spin ready!`
+        : `Marked "${todayAlbum.name}" as heard.`,
+    );
+  };
+
+  const handleSkip = async () => {
+    if (!todayPick || !todayAlbum) return;
+    const updatedAlbum: Album = { ...todayAlbum, status: 'skipped' };
+    await putAlbum(updatedAlbum);
+    const nextAlbums = albums.map((a) => (a.id === updatedAlbum.id ? updatedAlbum : a));
+    setAlbums(nextAlbums);
+
+    const next = await ensureTodayPickFromPool(
+      nextAlbums,
+      dailyPicks,
+      { revealed: true },
+      [...todayPick.rerolledIds, updatedAlbum.id],
+    );
+    if (!next) {
+      showToast('No more unheard albums left in your crate.');
+    }
+  };
+
+  const handleSaveListen = async (payload: {
+    rating: number;
+    favoriteTrack?: string;
+    notes: string;
+  }) => {
+    if (!todayPick || !todayAlbum) return;
+    const nowIso = new Date().toISOString();
+    const isBonus = Boolean(todayPick.completedAt);
+
+    const updatedAlbum: Album = { ...todayAlbum, status: 'listened' };
+    await putAlbum(updatedAlbum);
+    setAlbums((prev) => prev.map((a) => (a.id === updatedAlbum.id ? updatedAlbum : a)));
+
+    const newLog: ListenLog = {
+      id: `log_${Date.now()}`,
+      date: todayKey,
+      albumId: todayAlbum.id,
+      artistId: todayAlbum.artistId,
+      albumName: todayAlbum.name,
+      artistName: todayAlbum.artistName,
+      albumImageUrl: todayAlbum.imageUrl,
+      genres: todayAlbum.genres,
+      rating: payload.rating,
+      favoriteTrack: payload.favoriteTrack,
+      notes: payload.notes,
+      isBonus,
+      createdAt: nowIso,
+    };
+    await putListenLog(newLog);
+    const nextLogs = [newLog, ...listenLogs];
+    setListenLogs(nextLogs);
+
+    const updatedPick: DailyPick = {
+      ...todayPick,
+      completedAt: todayPick.completedAt ?? nowIso,
+    };
+    await putDailyPick(updatedPick);
+    setDailyPicks((prev) => prev.map((p) => (p.date === todayKey ? updatedPick : p)));
+
+    setShowLogModal(false);
+    const updatedStreak = calculateStreaks(nextLogs, todayKey);
+    showToast(`Logged! ${updatedStreak.currentStreak}-day listening streak active.`);
+  };
+
+  const handleBonusSpin = async () => {
+    if (!todayPick || !todayAlbum) return;
+    const nextBonusIds = Array.from(new Set([...todayPick.bonusAlbumIds, todayAlbum.id]));
+    const next = await ensureTodayPickFromPool(
+      albums,
+      dailyPicks,
+      {
+        revealed: true,
+        bonusAlbumIds: nextBonusIds,
+        completedAt: todayPick.completedAt,
+      },
+      [...todayPick.rerolledIds, ...nextBonusIds],
+    );
+    if (next) {
+      showToast('Bonus spin queued!');
+    } else {
+      showToast('No more unheard albums left for a bonus spin.');
+    }
+  };
+
+  const handleToggleTrackCheck = async (trackId: string) => {
+    if (!todayAlbum) return;
+    const current = new Set(todayAlbum.checkedTrackIds ?? []);
+    if (current.has(trackId)) {
+      current.delete(trackId);
+    } else {
+      current.add(trackId);
+    }
+    const updated: Album = { ...todayAlbum, checkedTrackIds: Array.from(current) };
+    await putAlbum(updated);
+    setAlbums((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+  };
+
+  const handleAddArtist = async (artist: Artist) => {
+    await putArtist(artist);
+    let fetchedAlbums: Album[] = [];
+
+    if (artist.source === 'demo') {
+      const fullDemo = getDemoCatalog();
+      fetchedAlbums = fullDemo.albums.filter((a) => a.artistId === artist.id);
+    } else {
+      fetchedAlbums = await fetchSpotifyArtistAlbums(
+        settings.spotifyClientId,
+        artist,
+        settings.excludeDeluxeLive,
+      );
+    }
+
+    await putAlbums(fetchedAlbums);
+    const nextArtists = [...artists.filter((a) => a.id !== artist.id), artist];
+    const nextAlbums = [
+      ...albums.filter((a) => a.artistId !== artist.id),
+      ...fetchedAlbums,
+    ];
+    setArtists(nextArtists);
+    setAlbums(nextAlbums);
+
+    if (!todayPick && fetchedAlbums.length > 0) {
+      await ensureTodayPickFromPool(nextAlbums, dailyPicks, { revealed: false });
+    }
+    showToast(
+      `Added ${artist.name} (${fetchedAlbums.length} studio ${fetchedAlbums.length === 1 ? 'album' : 'albums'}).`,
+    );
+  };
+
+  const handleSyncArtist = async (artist: Artist) => {
+    if (artist.source !== 'spotify') return;
+    const synced = await fetchSpotifyArtistAlbums(
+      settings.spotifyClientId,
+      artist,
+      settings.excludeDeluxeLive,
+    );
+    // Preserve status & checked tracks of existing albums
+    const merged = synced.map((alb) => {
+      const existing = albumsById.get(alb.id);
+      return existing
+        ? { ...alb, status: existing.status, checkedTrackIds: existing.checkedTrackIds, tracks: existing.tracks.length ? existing.tracks : alb.tracks }
+        : alb;
+    });
+    await putAlbums(merged);
+    setAlbums((prev) => [...prev.filter((a) => a.artistId !== artist.id), ...merged]);
+    showToast(`Synced ${merged.length} albums for ${artist.name}.`);
+  };
+
+  const handleRemoveArtist = async (artistId: string) => {
+    await deleteArtistAndAlbums(artistId);
+    const nextArtists = artists.filter((a) => a.id !== artistId);
+    const nextAlbums = albums.filter((a) => a.artistId !== artistId);
+    setArtists(nextArtists);
+    setAlbums(nextAlbums);
+
+    if (todayPick && todayAlbum?.artistId === artistId) {
+      await ensureTodayPickFromPool(nextAlbums, dailyPicks, { revealed: true });
+    }
+    showToast('Artist removed from crate.');
+  };
+
+  const handleDeleteLog = async (logId: string) => {
+    await deleteListenLog(logId);
+    setListenLogs((prev) => prev.filter((l) => l.id !== logId));
+    showToast('Journal entry deleted.');
+  };
+
+  const handleUpdateSettings = async (next: AppSettings) => {
+    setSettings(next);
+    await saveSettings(next);
+  };
+
+  const handleDisconnectSpotify = () => {
+    disconnectSpotify();
+    setSpotifyConnected(false);
+    handleUpdateSettings({ ...settings, mode: 'demo' });
+    showToast('Disconnected from Spotify.');
+  };
+
+  const handleExportBackup = () => {
+    const json = serializeBackup({ settings, artists, albums, dailyPicks, listenLogs });
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `dailyspin-backup-${todayKey}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Backup exported!');
+  };
+
+  const handleImportBackup = async (jsonText: string) => {
+    const payload = parseBackup(jsonText);
+    await restoreBackup(payload);
+    await hydrateFromDb();
+  };
+
+  const handleResetAll = async () => {
+    await clearAllData();
+    await hydrateFromDb();
+  };
+
+  if (booting) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-[#0b0b0f] text-zinc-400">
+        <span className="font-display text-2xl tracking-wide text-amber-300">DailySpin…</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-dvh bg-[#0b0b0f] text-zinc-100">
+      <TopBar
+        streak={streak}
+        mode={settings.mode}
+        spotifyConnected={spotifyConnected}
+        onOpenStreaks={() => setActiveTab('history')}
+      />
+
+      <main className="safe-pb">
+        {activeTab === 'today' && (
+          <TodayPage
+            todayKey={todayKey}
+            pick={todayPick}
+            album={todayAlbum}
+            todayLogs={todayLogs}
+            settings={settings}
+            streak={streak}
+            artistCount={artists.length}
+            loadingTracks={loadingTracks}
+            onReveal={handleReveal}
+            onReroll={handleReroll}
+            onAlreadyHeard={handleAlreadyHeard}
+            onSkip={handleSkip}
+            onOpenLogModal={() => setShowLogModal(true)}
+            onToggleTrackCheck={handleToggleTrackCheck}
+            onBonusSpin={handleBonusSpin}
+            onGoToArtists={() => setActiveTab('artists')}
+          />
+        )}
+
+        {activeTab === 'artists' && (
+          <ArtistsPage
+            artists={artists}
+            albums={albums}
+            settings={settings}
+            spotifyConnected={spotifyConnected}
+            onAddArtist={handleAddArtist}
+            onRemoveArtist={handleRemoveArtist}
+            onSyncArtist={handleSyncArtist}
+            onGoToSettings={() => setActiveTab('settings')}
+          />
+        )}
+
+        {activeTab === 'history' && (
+          <HistoryPage
+            streak={streak}
+            logs={listenLogs}
+            todayKey={todayKey}
+            onDeleteLog={handleDeleteLog}
+          />
+        )}
+
+        {activeTab === 'settings' && (
+          <SettingsPage
+            settings={settings}
+            spotifyConnected={spotifyConnected}
+            onUpdateSettings={handleUpdateSettings}
+            onDisconnectSpotify={handleDisconnectSpotify}
+            onExportBackup={handleExportBackup}
+            onImportBackup={handleImportBackup}
+            onResetAll={handleResetAll}
+          />
+        )}
+      </main>
+
+      <BottomNav
+        activeTab={activeTab}
+        onSelect={setActiveTab}
+        artistCount={artists.length}
+      />
+
+      {showLogModal && todayAlbum && (
+        <CompleteListenModal
+          album={todayAlbum}
+          onClose={() => setShowLogModal(false)}
+          onSave={handleSaveListen}
+        />
+      )}
+
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-24 left-1/2 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 rounded-2xl border border-amber-400/30 bg-[#1a1a24]/95 px-4 py-3 text-center text-xs font-medium text-amber-100 shadow-2xl backdrop-blur-md"
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
