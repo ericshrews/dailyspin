@@ -55,7 +55,16 @@ async function spotifyFetch<T>(clientId: string, path: string): Promise<T> {
     );
   }
   if (!res.ok) {
-    throw new Error(`Spotify API error (${res.status})`);
+    let detail = '';
+    try {
+      const errJson = (await res.json()) as { error?: { message?: string } };
+      if (errJson.error?.message) {
+        detail = `: ${errJson.error.message}`;
+      }
+    } catch {
+      // ignore parse error
+    }
+    throw new Error(`Spotify API error (${res.status})${detail}`);
   }
   return (await res.json()) as T;
 }
@@ -78,7 +87,7 @@ export async function searchSpotifyArtists(clientId: string, query: string): Pro
   const q = query.trim();
   if (!q) return [];
 
-  // Spotify 2026 Dev Mode caps search limit to 10
+  // Spotify 2026 Personal/Dev Mode caps limit at 10
   const data = await spotifyFetch<{ artists?: { items: SpotifyArtistRaw[] } }>(
     clientId,
     `/search?type=artist&limit=10&q=${encodeURIComponent(q)}`,
@@ -90,29 +99,45 @@ export async function searchSpotifyArtists(clientId: string, query: string): Pro
 export async function fetchUserSpotifyArtists(clientId: string): Promise<Artist[]> {
   const seen = new Map<string, Artist>();
 
+  // Paginate top artists with limit=10 (2026 Dev Mode max)
   try {
-    const top = await spotifyFetch<{ items: SpotifyArtistRaw[] }>(
-      clientId,
-      '/me/top/artists?limit=20&time_range=medium_term',
-    );
-    for (const item of top.items ?? []) {
-      const mapped = mapRawArtist(item);
-      seen.set(mapped.id, mapped);
+    for (let offset = 0; offset < 20; offset += 10) {
+      const top = await spotifyFetch<{ items: SpotifyArtistRaw[]; next?: string | null }>(
+        clientId,
+        `/me/top/artists?limit=10&offset=${offset}&time_range=medium_term`,
+      );
+      for (const item of top.items ?? []) {
+        const mapped = mapRawArtist(item);
+        seen.set(mapped.id, mapped);
+      }
+      if (!top.next || (top.items?.length ?? 0) < 10) break;
     }
   } catch {
     // Non-fatal if top artists unavailable
   }
 
+  // Paginate followed artists with limit=10
   try {
-    const followed = await spotifyFetch<{ artists?: { items: SpotifyArtistRaw[] } }>(
-      clientId,
-      '/me/following?type=artist&limit=30',
-    );
-    for (const item of followed.artists?.items ?? []) {
-      const mapped = mapRawArtist(item);
-      if (!seen.has(mapped.id)) {
-        seen.set(mapped.id, mapped);
+    let after: string | undefined;
+    for (let page = 0; page < 3; page++) {
+      const cursorParam = after ? `&after=${encodeURIComponent(after)}` : '';
+      const followed = await spotifyFetch<{
+        artists?: {
+          items: SpotifyArtistRaw[];
+          cursors?: { after?: string | null };
+          next?: string | null;
+        };
+      }>(clientId, `/me/following?type=artist&limit=10${cursorParam}`);
+
+      const items = followed.artists?.items ?? [];
+      for (const item of items) {
+        const mapped = mapRawArtist(item);
+        if (!seen.has(mapped.id)) {
+          seen.set(mapped.id, mapped);
+        }
       }
+      after = followed.artists?.cursors?.after ?? undefined;
+      if (!after || !followed.artists?.next || items.length < 10) break;
     }
   } catch {
     // Non-fatal if followed artists unavailable
@@ -122,8 +147,8 @@ export async function fetchUserSpotifyArtists(clientId: string): Promise<Artist[
 }
 
 /**
- * Fetches an artist's studio albums and derives a popularity score even when
- * Spotify Dev Mode omits the numeric `popularity` field (Feb 2026 change).
+ * Fetches an artist's studio albums (paginated at limit=10 for 2026 Spotify Dev Mode)
+ * and derives a popularity + recency score even when `album.popularity` is omitted.
  */
 export async function fetchSpotifyArtistAlbums(
   clientId: string,
@@ -132,11 +157,17 @@ export async function fetchSpotifyArtistAlbums(
 ): Promise<Album[]> {
   const rawArtistId = artist.id.replace(/^sp_/, '');
 
-  // 1. Fetch full studio album discography
-  const albumsRes = await spotifyFetch<{ items: SpotifyAlbumRaw[] }>(
-    clientId,
-    `/artists/${rawArtistId}/albums?include_groups=album&limit=50`,
-  );
+  // 1. Fetch studio album discography in pages of 10 (Spotify 2026 max limit is 10)
+  const allFetched: SpotifyAlbumRaw[] = [];
+  for (let offset = 0; offset < 40; offset += 10) {
+    const page = await spotifyFetch<{ items: SpotifyAlbumRaw[]; next?: string | null }>(
+      clientId,
+      `/artists/${rawArtistId}/albums?include_groups=album&limit=10&offset=${offset}`,
+    );
+    const items = page.items ?? [];
+    allFetched.push(...items);
+    if (!page.next || items.length < 10) break;
+  }
 
   // 2. Fetch Spotify search-ranked albums for this artist to infer relative popularity
   const rankByNormalizedTitle = new Map<string, number>();
@@ -149,7 +180,7 @@ export async function fetchSpotifyArtistAlbums(
     rankedItems.forEach((item, index) => {
       const norm = normalizeAlbumTitle(item.name);
       if (!rankByNormalizedTitle.has(norm)) {
-        // Top search result -> 95, descending smoothly to ~55
+        // Top search result -> 95, descending smoothly to ~59
         rankByNormalizedTitle.set(norm, Math.max(55, 95 - index * 4));
       }
     });
@@ -157,7 +188,7 @@ export async function fetchSpotifyArtistAlbums(
     // Fallback to release-date/default scoring if search fails
   }
 
-  const rawAlbums = (albumsRes.items ?? []).filter((a) => a.total_tracks >= 4);
+  const rawAlbums = allFetched.filter((a) => a.total_tracks >= 4);
 
   // Compute release-year range for this artist so newer releases get a gentle
   // accessibility boost when popularity is otherwise unknown or tied.
@@ -181,7 +212,10 @@ export async function fetchSpotifyArtistAlbums(
         ? raw.popularity
         : rankByNormalizedTitle.get(normTitle) ?? Math.max(35, 62 - idx * 2);
 
-    const derivedScore = Math.min(100, baseScore + (typeof raw.popularity === 'number' ? 0 : recencyBonus));
+    const derivedScore = Math.min(
+      100,
+      baseScore + (typeof raw.popularity === 'number' ? 0 : recencyBonus),
+    );
 
     return {
       id: `sp_${raw.id}`,
