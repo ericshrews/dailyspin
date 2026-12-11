@@ -28,15 +28,16 @@ describe('normalizeAlbumTitle & deduplicateAlbums', () => {
     expect(normalizeAlbumTitle('Kind of Blue - 50th Anniversary Edition')).toBe('kind of blue');
   });
 
-  it('prefers canonical studio edition over deluxe duplicate and excludes live albums', () => {
+  it('prioritizes deluxe edition over standard duplicate and excludes live albums', () => {
     const albums = [
-      makeAlbum({ id: 'a1', name: 'In Rainbows (Deluxe Edition)', popularityScore: 95 }),
-      makeAlbum({ id: 'a2', name: 'In Rainbows', popularityScore: 90 }),
+      makeAlbum({ id: 'a1', name: 'In Rainbows (Deluxe Edition)', totalTracks: 18, popularityScore: 88 }),
+      makeAlbum({ id: 'a2', name: 'In Rainbows', totalTracks: 10, popularityScore: 95 }),
       makeAlbum({ id: 'a3', name: 'Live at Red Rocks', popularityScore: 85 }),
     ];
 
     const deduped = deduplicateAlbums(albums, true);
-    expect(deduped.map((a) => a.id)).toEqual(['a2']);
+    expect(deduped.map((a) => a.id)).toEqual(['a1']);
+    expect(deduped[0].popularityScore).toBe(95);
   });
 });
 

@@ -1,4 +1,4 @@
-import { Disc3, Flame, Snowflake } from 'lucide-react';
+import { Flame, Snowflake } from 'lucide-react';
 import type { DataSource, StreakState } from '../types/models';
 
 interface TopBarProps {
@@ -13,9 +13,11 @@ export function TopBar({ streak, mode, spotifyConnected, onOpenStreaks }: TopBar
     <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#0b0b0f]/80 backdrop-blur-xl">
       <div className="mx-auto flex max-w-md items-center justify-between px-4 py-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-amber-400 to-orange-600 shadow-lg shadow-amber-500/20">
-            <Disc3 className="h-4 w-4 text-zinc-950" />
-          </div>
+          <img
+            src="icons/icon-192.png"
+            alt="DailySpin"
+            className="h-8 w-8 rounded-lg object-cover shadow-lg shadow-amber-500/15 ring-1 ring-white/15"
+          />
           <div className="leading-tight">
             <div className="flex items-center gap-2">
               <span className="font-display text-xl tracking-wide text-zinc-100">DailySpin</span>

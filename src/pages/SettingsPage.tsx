@@ -258,9 +258,9 @@ export function SettingsPage({
 
         <label className="flex cursor-pointer items-center justify-between gap-3">
           <div>
-            <p className="text-sm font-medium text-zinc-200">Hide Live &amp; Deluxe Duplicates</p>
+            <p className="text-sm font-medium text-zinc-200">Prefer Deluxe &amp; Hide Live Albums</p>
             <p className="text-xs text-zinc-500">
-              Prefer canonical studio releases when syncing
+              Picks Deluxe/Expanded editions when available and skips live/karaoke releases
             </p>
           </div>
           <input

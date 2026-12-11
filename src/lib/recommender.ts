@@ -3,8 +3,11 @@ import type { Album, AppSettings, DailyPick } from '../types/models';
 const EDITION_SUFFIX_PATTERN =
   /\s*(\(|\[|-)\s*(\d+(st|nd|rd|th)?\s+)?(deluxe|super deluxe|expanded|remaster(ed)?|anniversary|special|collector'?s?|bonus track|live|acoustic|instrumental|commentary|tour edition|complete edition|mono|stereo|reissue|edition|version)[^)\]]*(\)|\])?/gi;
 
-const LIVE_OR_DELUXE_PATTERN =
-  /\b(deluxe|super deluxe|expanded edition|remaster(ed)?|anniversary edition|live at|live from|live in|unplugged|commentary|instrumental|karaoke)\b/i;
+const DELUXE_EDITION_PATTERN =
+  /\b(super deluxe|deluxe|expanded|complete edition|bonus track|platinum edition|collector'?s?|anniversary)\b/i;
+
+const NON_STUDIO_PATTERN =
+  /\b(live at|live from|live in|unplugged|commentary|karaoke|instrumental|acapella|sped up|slowed)\b/i;
 
 export function normalizeAlbumTitle(name: string): string {
   return name
@@ -14,19 +17,20 @@ export function normalizeAlbumTitle(name: string): string {
     .toLowerCase();
 }
 
-export function isDeluxeOrLiveEdition(name: string): boolean {
-  return LIVE_OR_DELUXE_PATTERN.test(name);
+export function isDeluxeEdition(name: string): boolean {
+  return DELUXE_EDITION_PATTERN.test(name);
 }
 
 /**
- * Deduplicates albums by artist + normalized canonical title, preferring the
- * non-deluxe/non-live edition or the one with higher popularityScore.
+ * Deduplicates albums by artist + normalized canonical title, prioritizing
+ * Deluxe / Expanded editions (and higher track count / popularity) while
+ * optionally excluding live, karaoke, commentary, and instrumental releases.
  */
-export function deduplicateAlbums(albums: Album[], excludeDeluxeLive = true): Album[] {
+export function deduplicateAlbums(albums: Album[], excludeNonStudio = true): Album[] {
   const byKey = new Map<string, Album>();
 
   for (const album of albums) {
-    if (excludeDeluxeLive && /\b(live at|live from|live in|unplugged|commentary|karaoke|instrumental)\b/i.test(album.name)) {
+    if (excludeNonStudio && NON_STUDIO_PATTERN.test(album.name)) {
       continue;
     }
 
@@ -37,14 +41,30 @@ export function deduplicateAlbums(albums: Album[], excludeDeluxeLive = true): Al
       continue;
     }
 
-    const existingIsSpecial = isDeluxeOrLiveEdition(existing.name);
-    const currentIsSpecial = isDeluxeOrLiveEdition(album.name);
+    const existingIsDeluxe = isDeluxeEdition(existing.name);
+    const currentIsDeluxe = isDeluxeEdition(album.name);
 
-    // Prefer canonical studio album over deluxe/remaster, otherwise higher popularity
-    if (existingIsSpecial && !currentIsSpecial) {
-      byKey.set(key, album);
-    } else if (existingIsSpecial === currentIsSpecial && album.popularityScore > existing.popularityScore) {
-      byKey.set(key, album);
+    // Prioritize Deluxe / Expanded edition over standard release
+    if (!existingIsDeluxe && currentIsDeluxe) {
+      byKey.set(key, {
+        ...album,
+        popularityScore: Math.max(album.popularityScore, existing.popularityScore),
+      });
+    } else if (existingIsDeluxe && !currentIsDeluxe) {
+      // Keep existing deluxe, but inherit higher popularity if standard ranked higher
+      byKey.set(key, {
+        ...existing,
+        popularityScore: Math.max(existing.popularityScore, album.popularityScore),
+      });
+    } else if (
+      album.totalTracks > existing.totalTracks ||
+      (album.totalTracks === existing.totalTracks &&
+        album.popularityScore > existing.popularityScore)
+    ) {
+      byKey.set(key, {
+        ...album,
+        popularityScore: Math.max(album.popularityScore, existing.popularityScore),
+      });
     }
   }
 
