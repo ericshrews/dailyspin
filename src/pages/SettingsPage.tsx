@@ -18,6 +18,7 @@ interface SettingsPageProps {
   settings: AppSettings;
   spotifyConnected: boolean;
   cloudStatus: CloudSyncStatus;
+  cloudMessage: string | null;
   lastCloudSyncAt: string | null;
   onCloudSyncNow: () => Promise<void>;
   onUpdateSettings: (next: AppSettings) => void;
@@ -31,6 +32,7 @@ export function SettingsPage({
   settings,
   spotifyConnected,
   cloudStatus,
+  cloudMessage,
   lastCloudSyncAt,
   onCloudSyncNow,
   onUpdateSettings,
@@ -288,16 +290,18 @@ export function SettingsPage({
           <div>
             <h2 className="text-sm font-semibold text-zinc-100">Cloud Sync &amp; Backup</h2>
             <p className="text-xs text-zinc-400">
-              {cloudStatus === 'synced'
-                ? `Synced to Cloudflare${lastCloudSyncAt ? ` • ${new Date(lastCloudSyncAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`
-                : cloudStatus === 'syncing'
-                  ? 'Syncing with Cloudflare…'
-                  : cloudStatus === 'unavailable'
-                    ? 'Local-only on this host. Deploy on Cloudflare Pages + D1 for automatic cloud sync.'
-                    : 'Connect Spotify to enable automatic Cloudflare cloud sync across devices.'}
+              {cloudMessage
+                ? cloudMessage
+                : cloudStatus === 'synced'
+                  ? `Synced to Cloudflare${lastCloudSyncAt ? ` • ${new Date(lastCloudSyncAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`
+                  : cloudStatus === 'syncing'
+                    ? 'Syncing with Cloudflare…'
+                    : cloudStatus === 'unavailable'
+                      ? 'Local-only on this host. Deploy on Cloudflare + D1 for automatic cloud sync.'
+                      : 'Connect Spotify to enable automatic Cloudflare cloud sync across devices.'}
             </p>
           </div>
-          {spotifyConnected && cloudStatus !== 'unavailable' && (
+          {spotifyConnected && (
             <button
               type="button"
               onClick={onCloudSyncNow}
