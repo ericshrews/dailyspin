@@ -145,56 +145,90 @@ export function pickDailyAlbum(params: {
   // Check if we have any candidate outside recentArtistIds
   const hasFreshArtist = candidates.some((c) => !recentArtistIds.has(c.artistId));
 
-  const scored = candidates.map((album) => {
-    const pop = Math.max(10, Math.min(100, album.popularityScore || 50));
+  // Group candidates by artist so Stage 1 picks an artist (with genre rotation & cooldown)
+  // and Stage 2 picks the best album for that artist according to popularityWeight.
+  const byArtist = new Map<string, Album[]>();
+  for (const album of candidates) {
+    const list = byArtist.get(album.artistId) ?? [];
+    list.push(album);
+    byArtist.set(album.artistId, list);
+  }
 
-    // 1. Popularity base weight
-    let weight: number;
+  const artistEntries = Array.from(byArtist.entries()).map(([artistId, artistAlbums]) => {
+    // Sort artist's unheard albums by popularity desc, then newer releaseDate desc
+    const sortedAlbums = [...artistAlbums].sort((a, b) => {
+      const popDiff = (b.popularityScore || 50) - (a.popularityScore || 50);
+      if (popDiff !== 0) return popDiff;
+      return (b.releaseDate || '').localeCompare(a.releaseDate || '');
+    });
+
+    // Stage 2: Select album for this artist
+    let selectedAlbum: Album;
     if (settings.popularityWeight === 'popular') {
-      // Strongly favors popular albums (cubic curve)
-      weight = Math.pow(pop / 20, 2.6);
+      // Strictly pick this artist's #1 most popular unheard album
+      selectedAlbum = sortedAlbums[0];
     } else if (settings.popularityWeight === 'balanced') {
-      weight = Math.pow(pop / 25, 1.3);
+      // Weighted pick across top 3 unheard albums
+      const topSlice = sortedAlbums.slice(0, 3);
+      const weights = topSlice.map((a) => Math.max(1, a.popularityScore || 50));
+      const total = weights.reduce((s, w) => s + w, 0);
+      let roll = randomFn() * total;
+      selectedAlbum = topSlice[topSlice.length - 1];
+      for (let i = 0; i < topSlice.length; i++) {
+        roll -= weights[i];
+        if (roll <= 0) {
+          selectedAlbum = topSlice[i];
+          break;
+        }
+      }
     } else {
-      // deep_cuts: slightly favors lesser-known albums
-      weight = Math.pow((115 - pop) / 25, 1.4);
+      // deep_cuts: pick from the lower-popularity half
+      const reversed = [...sortedAlbums].reverse();
+      selectedAlbum = reversed[0];
     }
 
-    // 2. Genre rotation multiplier
-    const albumGenres = album.genres.map((g) => g.toLowerCase());
+    // Stage 1: Score this artist for today's pick (genre rotation + cooldown + popularity)
+    const pop = Math.max(10, Math.min(100, selectedAlbum.popularityScore || 50));
+    let weight =
+      settings.popularityWeight === 'popular'
+        ? Math.pow(pop / 20, 2.2)
+        : settings.popularityWeight === 'balanced'
+          ? Math.pow(pop / 25, 1.2)
+          : Math.pow((115 - pop) / 25, 1.2);
+
+    const albumGenres = selectedAlbum.genres.map((g) => g.toLowerCase());
     const matchesYesterdayGenre = albumGenres.some((g) => yesterdayGenres.has(g));
     const matchesRecentGenre = albumGenres.some((g) => recentGenres.has(g));
     const isFreshGenre = albumGenres.length > 0 && !matchesRecentGenre;
 
     if (settings.mixGenres && recentGenres.size > 0) {
       if (isFreshGenre) {
-        weight *= 2.4;
+        weight *= 2.6;
       } else if (matchesYesterdayGenre) {
-        weight *= 0.25;
+        weight *= 0.2;
       } else if (matchesRecentGenre) {
-        weight *= 0.65;
+        weight *= 0.6;
       }
     }
 
-    // 3. Artist cooldown
-    if (hasFreshArtist && recentArtistIds.has(album.artistId)) {
-      weight *= 0.12;
+    if (hasFreshArtist && recentArtistIds.has(artistId)) {
+      weight *= 0.1;
     }
 
     return {
-      album,
+      album: selectedAlbum,
       weight: Math.max(0.01, weight),
       isFreshGenre,
       isPopular: pop >= 75,
     };
   });
 
-  // Weighted random pick
-  const totalWeight = scored.reduce((sum, item) => sum + item.weight, 0);
+  // Weighted random artist selection
+  const totalWeight = artistEntries.reduce((sum, item) => sum + item.weight, 0);
   let r = randomFn() * totalWeight;
-  let chosen = scored[scored.length - 1];
+  let chosen = artistEntries[artistEntries.length - 1];
 
-  for (const item of scored) {
+  for (const item of artistEntries) {
     r -= item.weight;
     if (r <= 0) {
       chosen = item;
@@ -210,7 +244,7 @@ export function pickDailyAlbum(params: {
   } else if (settings.popularityWeight === 'deep_cuts') {
     reasonParts.push('Deep cut');
   } else if (chosen.isPopular) {
-    reasonParts.push('Essential release');
+    reasonParts.push('Most popular');
   } else {
     reasonParts.push('Fan favorite');
   }

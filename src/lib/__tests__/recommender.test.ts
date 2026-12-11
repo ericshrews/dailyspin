@@ -168,4 +168,33 @@ describe('pickDailyAlbum', () => {
     expect(pick?.album.id).toBe('short');
     expect(pick?.reason).toContain('Quick spin');
   });
+
+  it('strictly picks an artist’s #1 most popular unheard album when popularityWeight is "popular"', () => {
+    const innerspeaker = makeAlbum({
+      id: 'innerspeaker',
+      artistId: 'tame_impala',
+      name: 'Innerspeaker',
+      releaseDate: '2010-05-21',
+      popularityScore: 76,
+    });
+    const currents = makeAlbum({
+      id: 'currents',
+      artistId: 'tame_impala',
+      name: 'Currents',
+      releaseDate: '2015-07-17',
+      popularityScore: 99,
+    });
+    const map = new Map([innerspeaker, currents].map((a) => [a.id, a]));
+
+    for (let i = 0; i < 20; i++) {
+      const pick = pickDailyAlbum({
+        albums: [innerspeaker, currents],
+        recentPicks: [],
+        allAlbumsById: map,
+        settings: { ...DEFAULT_SETTINGS, popularityWeight: 'popular' },
+        randomFn: () => i / 20,
+      });
+      expect(pick?.album.id).toBe('currents');
+    }
+  });
 });

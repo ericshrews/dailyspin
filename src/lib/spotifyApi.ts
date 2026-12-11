@@ -217,23 +217,39 @@ export async function fetchSpotifyArtistAlbums(
   const epItems = fetchedSinglesAndEps.filter(isEpRelease);
   const singleItems = fetchedSinglesAndEps.filter((item) => !isEpRelease(item));
 
-  // 3. Fetch Spotify search-ranked releases for this artist to infer relative popularity
-  const rankByNormalizedTitle = new Map<string, number>();
+  // 3. Fetch real album fan counts via Cloudflare Worker /api/popularity (Deezer public API)
+  let fansByTitle: Record<string, number> = {};
   try {
-    const searchRes = await spotifyFetch<{ albums?: { items: SpotifyAlbumRaw[] } }>(
-      clientId,
-      `/search?type=album&limit=10&q=${encodeURIComponent(`artist:"${artist.name}"`)}`,
-    );
-    const rankedItems = searchRes.albums?.items ?? [];
-    rankedItems.forEach((item, index) => {
-      const norm = normalizeAlbumTitle(item.name);
-      if (!rankByNormalizedTitle.has(norm)) {
-        rankByNormalizedTitle.set(norm, Math.max(55, 95 - index * 4));
-      }
-    });
+    const popRes = await fetch(`/api/popularity?artist=${encodeURIComponent(artist.name)}`);
+    if (popRes.ok) {
+      const popJson = (await popRes.json()) as { fansByTitle?: Record<string, number> };
+      fansByTitle = popJson.fansByTitle ?? {};
+    }
   } catch {
-    // Fallback to release-date/default scoring if search fails
+    // Non-fatal fallback to Spotify search rank
   }
+
+  // 4. Fallback: Spotify search-ranked releases for this artist
+  const rankByNormalizedTitle = new Map<string, number>();
+  if (Object.keys(fansByTitle).length === 0) {
+    try {
+      const searchRes = await spotifyFetch<{ albums?: { items: SpotifyAlbumRaw[] } }>(
+        clientId,
+        `/search?type=album&limit=10&q=${encodeURIComponent(`artist:"${artist.name}"`)}`,
+      );
+      const rankedItems = searchRes.albums?.items ?? [];
+      rankedItems.forEach((item, index) => {
+        const norm = normalizeAlbumTitle(item.name);
+        if (!rankByNormalizedTitle.has(norm)) {
+          rankByNormalizedTitle.set(norm, Math.max(55, 95 - index * 4));
+        }
+      });
+    } catch {
+      // Fallback to release-date scoring
+    }
+  }
+
+  const maxFans = Math.max(1, ...Object.values(fansByTitle));
 
   const mapRawList = (rawList: SpotifyAlbumRaw[], isSingleFallback = false): Album[] => {
     const years = rawList
@@ -249,21 +265,27 @@ export async function fetchSpotifyArtistAlbums(
       const recencyRatio = Number.isNaN(releaseYear)
         ? 0.5
         : (releaseYear - minYear) / yearSpan;
-      const recencyBonus = Math.round(recencyRatio * 10);
+      const recencyBonus = Math.round(recencyRatio * 6);
 
-      const defaultBase = isSingleFallback
-        ? Math.max(30, 56 - idx * 2)
-        : Math.max(35, 62 - idx * 2);
+      let derivedScore: number;
+      if (typeof raw.popularity === 'number') {
+        derivedScore = raw.popularity;
+      } else if (typeof fansByTitle[normTitle] === 'number' && fansByTitle[normTitle] > 0) {
+        // Normalize real fan counts relative to this artist's #1 album (50..99)
+        const ratio = Math.log10(fansByTitle[normTitle] + 1) / Math.log10(maxFans + 1);
+        derivedScore = Math.min(99, Math.round(45 + ratio * 54));
+      } else {
+        const defaultBase = isSingleFallback
+          ? Math.max(25, 50 - idx * 2)
+          : Math.max(35, 62 - idx * 2);
+        const searchScore = rankByNormalizedTitle.get(normTitle) ?? defaultBase;
+        derivedScore = Math.min(98, searchScore + recencyBonus);
+      }
 
-      const baseScore =
-        typeof raw.popularity === 'number'
-          ? raw.popularity
-          : rankByNormalizedTitle.get(normTitle) ?? defaultBase;
-
-      const derivedScore = Math.min(
-        100,
-        baseScore + (typeof raw.popularity === 'number' ? 0 : recencyBonus),
-      );
+      // Slight studio album preference over 1-track singles
+      if (isSingleFallback) {
+        derivedScore = Math.max(20, derivedScore - 12);
+      }
 
       return {
         id: `sp_${raw.id}`,

@@ -111,11 +111,75 @@ async function handleSync(request: Request, env: Env): Promise<Response> {
   return jsonResponse({ error: 'Method not allowed' }, 405);
 }
 
+async function handlePopularity(url: URL): Promise<Response> {
+  const artistName = url.searchParams.get('artist')?.trim();
+  if (!artistName) {
+    return jsonResponse({ fansByTitle: {} });
+  }
+
+  try {
+    const searchRes = await fetch(
+      `https://api.deezer.com/search/artist?q=${encodeURIComponent(artistName)}&limit=5`,
+    );
+    if (!searchRes.ok) {
+      return jsonResponse({ fansByTitle: {} });
+    }
+    const searchJson = (await searchRes.json()) as {
+      data?: Array<{ id: number; name: string; nb_fan?: number }>;
+    };
+    const candidates = searchJson.data ?? [];
+    const exact =
+      candidates.find((c) => c.name.toLowerCase() === artistName.toLowerCase()) ?? candidates[0];
+    if (!exact) {
+      return jsonResponse({ fansByTitle: {} });
+    }
+
+    const albumsRes = await fetch(
+      `https://api.deezer.com/artist/${exact.id}/albums?limit=40`,
+    );
+    if (!albumsRes.ok) {
+      return jsonResponse({ fansByTitle: {} });
+    }
+    const albumsJson = (await albumsRes.json()) as {
+      data?: Array<{ title: string; fans?: number }>;
+    };
+
+    const fansByTitle: Record<string, number> = {};
+    for (const alb of albumsJson.data ?? []) {
+      const key = alb.title
+        .replace(
+          /\s*(\(|\[|-)\s*(\d+(st|nd|rd|th)?\s+)?(deluxe|super deluxe|expanded|remaster(ed)?|anniversary|special|collector'?s?|bonus track|edition|version)[^)\]]*(\)|\])?/gi,
+          '',
+        )
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+      const fans = alb.fans ?? 0;
+      if (key && (!fansByTitle[key] || fans > fansByTitle[key])) {
+        fansByTitle[key] = fans;
+      }
+    }
+
+    return new Response(JSON.stringify({ fansByTitle }), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'public, max-age=86400',
+      },
+    });
+  } catch {
+    return jsonResponse({ fansByTitle: {} });
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/api/sync') {
       return handleSync(request, env);
+    }
+    if (url.pathname === '/api/popularity') {
+      return handlePopularity(url);
     }
     return env.ASSETS.fetch(request);
   },
