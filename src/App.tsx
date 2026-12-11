@@ -18,6 +18,7 @@ import {
 } from './lib/catalogApi';
 import {
   addTrackToDailySpinGems,
+  ensureDailySpinGemsPlaylist,
   fetchSpotifyAlbumTracks,
   fetchSpotifyArtistAlbums,
   resolveSpotifyAlbumUrl,
@@ -673,6 +674,9 @@ export default function App() {
           );
           return;
         }
+        const detail = err instanceof Error ? err.message : 'Could not update playlist.';
+        showToast(`Logged (${updatedStreak.currentStreak}d streak), but Gems sync failed: ${detail}`);
+        return;
       }
     }
 
@@ -907,6 +911,52 @@ export default function App() {
     showToast('Disconnected from Spotify.');
   };
 
+  const handleSyncGemsPlaylist = async (): Promise<string> => {
+    if (!spotifyConnected) {
+      throw new Error('Connect Spotify first to create DailySpin Gems.');
+    }
+
+    const { playlistId } = await ensureDailySpinGemsPlaylist(
+      settings.spotifyClientId,
+      settings.gemsPlaylistId,
+    );
+
+    if (playlistId !== settings.gemsPlaylistId) {
+      const nextSettings: AppSettings = { ...settings, gemsPlaylistId: playlistId };
+      setSettings(nextSettings);
+      await saveSettings(nextSettings);
+    }
+
+    // Backfill any standout tracks already logged in the journal (deduped)
+    const seen = new Set<string>();
+    const gemsToAdd: Array<{ name: string; artistName: string }> = [];
+    for (const log of listenLogs) {
+      const track = log.favoriteTrack?.trim();
+      if (!track) continue;
+      const key = `${track.toLowerCase()}::${log.artistName.toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      gemsToAdd.push({ name: track, artistName: log.artistName });
+    }
+
+    let added = 0;
+    for (const gem of gemsToAdd) {
+      try {
+        await addTrackToDailySpinGems(settings.spotifyClientId, playlistId, gem);
+        added += 1;
+      } catch {
+        // skip unmatched track and keep going
+      }
+    }
+
+    const msg =
+      added > 0
+        ? `DailySpin Gems ready in Spotify (${added} standout ${added === 1 ? 'track' : 'tracks'} added)!`
+        : 'DailySpin Gems playlist created in your Spotify library!';
+    showToast(msg);
+    return msg;
+  };
+
   const handleExportBackup = () => {
     const json = serializeBackup({ settings, artists, albums, dailyPicks, listenLogs });
     const blob = new Blob([json], { type: 'application/json' });
@@ -1005,6 +1055,7 @@ export default function App() {
             cloudMessage={cloudMessage}
             lastCloudSyncAt={lastCloudSyncAt}
             onCloudSyncNow={() => runBidirectionalSync({ showFeedback: true })}
+            onSyncGemsPlaylist={handleSyncGemsPlaylist}
             onUpdateSettings={handleUpdateSettings}
             onDisconnectSpotify={handleDisconnectSpotify}
             onExportBackup={handleExportBackup}

@@ -21,6 +21,7 @@ interface SettingsPageProps {
   cloudMessage: string | null;
   lastCloudSyncAt: string | null;
   onCloudSyncNow: () => Promise<void>;
+  onSyncGemsPlaylist: () => Promise<string>;
   onUpdateSettings: (next: AppSettings) => void;
   onDisconnectSpotify: () => void;
   onExportBackup: () => void;
@@ -35,6 +36,7 @@ export function SettingsPage({
   cloudMessage,
   lastCloudSyncAt,
   onCloudSyncNow,
+  onSyncGemsPlaylist,
   onUpdateSettings,
   onDisconnectSpotify,
   onExportBackup,
@@ -45,7 +47,25 @@ export function SettingsPage({
   const [copied, setCopied] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [syncingGems, setSyncingGems] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleSyncGems = async () => {
+    setSyncingGems(true);
+    setStatusMsg(null);
+    try {
+      const msg = await onSyncGemsPlaylist();
+      setStatusMsg(msg);
+    } catch (err) {
+      if (err instanceof Error && err.message === 'NEEDS_PLAYLIST_SCOPE') {
+        setStatusMsg('Tap "Reconnect Spotify" above once to grant playlist permission.');
+      } else {
+        setStatusMsg(err instanceof Error ? err.message : 'Could not create DailySpin Gems.');
+      }
+    } finally {
+      setSyncingGems(false);
+    }
+  };
 
   useEffect(() => {
     setClientIdDraft(settings.spotifyClientId);
@@ -287,36 +307,51 @@ export function SettingsPage({
           />
         </label>
 
-        <label className="flex cursor-pointer items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-medium text-zinc-200">Auto-Save to &ldquo;DailySpin Gems&rdquo;</p>
-            <p className="text-xs text-zinc-500">
-              Adds your Standout Track to a private Spotify playlist when logging a spin
+        <div className="space-y-2.5">
+          <label className="flex cursor-pointer items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium text-zinc-200">Auto-Save to &ldquo;DailySpin Gems&rdquo;</p>
+              <p className="text-xs text-zinc-500">
+                Adds your Standout Track to a private Spotify playlist when logging a spin
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={settings.autoSaveGems}
+              onChange={(e) =>
+                onUpdateSettings({ ...settings, autoSaveGems: e.target.checked })
+              }
+              className="h-5 w-5 accent-emerald-400"
+            />
+          </label>
+
+          {spotifyConnected && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={syncingGems}
+                onClick={handleSyncGems}
+                className="rounded-xl bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/30 transition hover:bg-emerald-500/25 disabled:opacity-50"
+              >
+                {syncingGems
+                  ? 'Syncing Gems…'
+                  : settings.gemsPlaylistId
+                    ? 'Sync Past Gems'
+                    : 'Create & Sync Playlist'}
+              </button>
               {settings.gemsPlaylistId && (
-                <>
-                  {' '}
-                  •{' '}
-                  <a
-                    href={`https://open.spotify.com/playlist/${settings.gemsPlaylistId}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-emerald-400 underline"
-                  >
-                    Open Playlist
-                  </a>
-                </>
+                <a
+                  href={`https://open.spotify.com/playlist/${settings.gemsPlaylistId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-white/10 hover:bg-white/10"
+                >
+                  Open in Spotify <ExternalLink className="h-3 w-3" />
+                </a>
               )}
-            </p>
-          </div>
-          <input
-            type="checkbox"
-            checked={settings.autoSaveGems}
-            onChange={(e) =>
-              onUpdateSettings({ ...settings, autoSaveGems: e.target.checked })
-            }
-            className="h-5 w-5 accent-emerald-400"
-          />
-        </label>
+            </div>
+          )}
+        </div>
 
         <label className="flex cursor-pointer items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
           <div>

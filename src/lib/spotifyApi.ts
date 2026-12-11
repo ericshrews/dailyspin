@@ -402,8 +402,115 @@ export async function fetchSpotifyAlbumTracks(
   return { tracks, durationMs, popularityScore };
 }
 
+function cleanTrackTitle(title: string): string {
+  return title
+    .replace(/\s*(\(|\[)\s*(feat\.?|ft\.?|with|remaster(ed)?|bonus track|album version|radio edit)[^)\]]*(\)|\])/gi, '')
+    .replace(/\s+-\s*(remaster(ed)?|bonus track|single version|radio edit).*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function resolveSpotifyTrackUri(
+  clientId: string,
+  track: { id?: string; name?: string; artistName?: string },
+): Promise<string | null> {
+  if (track.id && track.id.startsWith('sp_')) {
+    return `spotify:track:${track.id.replace(/^sp_/, '')}`;
+  }
+  if (!track.name || !track.artistName) return null;
+
+  const cleaned = cleanTrackTitle(track.name) || track.name;
+  const strictQ = `track:"${cleaned}" artist:"${track.artistName}"`;
+  const strict = await spotifyFetch<{ tracks?: { items: Array<{ id: string }> } }>(
+    clientId,
+    `/search?type=track&limit=3&q=${encodeURIComponent(strictQ)}`,
+  );
+  if (strict.tracks?.items?.[0]) {
+    return `spotify:track:${strict.tracks.items[0].id}`;
+  }
+
+  // Broader fallback for tracks with punctuation or feature-credit differences
+  const broadQ = `${cleaned} ${track.artistName}`;
+  const broad = await spotifyFetch<{ tracks?: { items: Array<{ id: string }> } }>(
+    clientId,
+    `/search?type=track&limit=3&q=${encodeURIComponent(broadQ)}`,
+  );
+  if (broad.tracks?.items?.[0]) {
+    return `spotify:track:${broad.tracks.items[0].id}`;
+  }
+  return null;
+}
+
 /**
- * Adds a standout track to the user's private "DailySpin Gems" Spotify playlist,
+ * Ensures the user's private "DailySpin Gems" playlist exists on Spotify,
+ * creating it via POST /me/playlists (with /users/{id}/playlists fallback).
+ */
+export async function ensureDailySpinGemsPlaylist(
+  clientId: string,
+  existingPlaylistId?: string,
+): Promise<{ playlistId: string; playlistUrl: string }> {
+  const existing = existingPlaylistId?.trim();
+  if (existing) {
+    return {
+      playlistId: existing,
+      playlistUrl: `https://open.spotify.com/playlist/${existing}`,
+    };
+  }
+
+  const token = await getValidSpotifyToken(clientId);
+  const body = JSON.stringify({
+    name: 'DailySpin Gems',
+    description: 'Standout tracks discovered via DailySpin.',
+    public: false,
+  });
+
+  await paceRequest();
+  let createRes = await fetch(`${API_BASE}/me/playlists`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body,
+  });
+
+  // Fallback for older Spotify API routing if /me/playlists returns 404/405
+  if (createRes.status === 404 || createRes.status === 405) {
+    const me = await spotifyFetch<{ id: string }>(clientId, '/me');
+    await paceRequest();
+    createRes = await fetch(`${API_BASE}/users/${encodeURIComponent(me.id)}/playlists`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body,
+    });
+  }
+
+  if (createRes.status === 403 || createRes.status === 401) {
+    throw new Error('NEEDS_PLAYLIST_SCOPE');
+  }
+  if (!createRes.ok) {
+    let detail = '';
+    try {
+      const errJson = (await createRes.json()) as { error?: { message?: string } };
+      if (errJson.error?.message) detail = `: ${errJson.error.message}`;
+    } catch {
+      // ignore
+    }
+    throw new Error(`Could not create DailySpin Gems playlist (${createRes.status})${detail}`);
+  }
+
+  const created = (await createRes.json()) as { id: string };
+  return {
+    playlistId: created.id,
+    playlistUrl: `https://open.spotify.com/playlist/${created.id}`,
+  };
+}
+
+/**
+ * Adds one or more standout tracks to the user's private "DailySpin Gems" Spotify playlist,
  * creating the playlist automatically on first use (2026 /me/playlists & /items API).
  */
 export async function addTrackToDailySpinGems(
@@ -411,53 +518,17 @@ export async function addTrackToDailySpinGems(
   existingPlaylistId: string | undefined,
   track: { id?: string; name?: string; artistName?: string },
 ): Promise<{ playlistId: string; playlistUrl: string }> {
+  const { playlistId, playlistUrl } = await ensureDailySpinGemsPlaylist(
+    clientId,
+    existingPlaylistId,
+  );
+
+  const trackUri = await resolveSpotifyTrackUri(clientId, track);
+  if (!trackUri) {
+    throw new Error(`Could not find "${track.name ?? 'track'}" on Spotify.`);
+  }
+
   const token = await getValidSpotifyToken(clientId);
-
-  let trackUri = '';
-  if (track.id && track.id.startsWith('sp_')) {
-    trackUri = `spotify:track:${track.id.replace(/^sp_/, '')}`;
-  } else if (track.name && track.artistName) {
-    const q = `track:"${track.name}" artist:"${track.artistName}"`;
-    const search = await spotifyFetch<{ tracks?: { items: Array<{ id: string }> } }>(
-      clientId,
-      `/search?type=track&limit=1&q=${encodeURIComponent(q)}`,
-    );
-    const match = search.tracks?.items?.[0];
-    if (!match) {
-      throw new Error(`Could not find "${track.name}" on Spotify.`);
-    }
-    trackUri = `spotify:track:${match.id}`;
-  } else {
-    throw new Error('Missing track info for DailySpin Gems.');
-  }
-
-  let playlistId = existingPlaylistId?.trim() || '';
-
-  if (!playlistId) {
-    await paceRequest();
-    const createRes = await fetch(`${API_BASE}/me/playlists`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        name: 'DailySpin Gems',
-        description: 'Standout tracks discovered via DailySpin.',
-        public: false,
-      }),
-    });
-
-    if (createRes.status === 403 || createRes.status === 401) {
-      throw new Error('NEEDS_PLAYLIST_SCOPE');
-    }
-    if (!createRes.ok) {
-      throw new Error(`Could not create DailySpin Gems playlist (${createRes.status})`);
-    }
-    const created = (await createRes.json()) as { id: string };
-    playlistId = created.id;
-  }
-
   await paceRequest();
   // 2026 Spotify Web API uses /playlists/{id}/items (fallback to /tracks for legacy keys)
   let addRes = await fetch(`${API_BASE}/playlists/${playlistId}/items`, {
@@ -487,10 +558,7 @@ export async function addTrackToDailySpinGems(
     throw new Error(`Could not add track to DailySpin Gems (${addRes.status})`);
   }
 
-  return {
-    playlistId,
-    playlistUrl: `https://open.spotify.com/playlist/${playlistId}`,
-  };
+  return { playlistId, playlistUrl };
 }
 
 function stripEpSuffix(title: string): string {
