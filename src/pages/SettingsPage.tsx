@@ -282,6 +282,54 @@ export function SettingsPage({
             className="h-5 w-5 accent-amber-400"
           />
         </label>
+
+        <label className="flex cursor-pointer items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-medium text-zinc-200">Auto-Save to &ldquo;DailySpin Gems&rdquo;</p>
+            <p className="text-xs text-zinc-500">
+              Adds your Standout Track to a private Spotify playlist when logging a spin
+              {settings.gemsPlaylistId && (
+                <>
+                  {' '}
+                  •{' '}
+                  <a
+                    href={`https://open.spotify.com/playlist/${settings.gemsPlaylistId}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-emerald-400 underline"
+                  >
+                    Open Playlist
+                  </a>
+                </>
+              )}
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            checked={settings.autoSaveGems}
+            onChange={(e) =>
+              onUpdateSettings({ ...settings, autoSaveGems: e.target.checked })
+            }
+            className="h-5 w-5 accent-emerald-400"
+          />
+        </label>
+
+        <label className="flex cursor-pointer items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
+          <div>
+            <p className="text-sm font-medium text-indigo-200">Vacation / Pause Mode</p>
+            <p className="text-xs text-zinc-500">
+              Pauses your streak while traveling without burning Streak Freezes
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            checked={settings.vacationActive}
+            onChange={(e) =>
+              onUpdateSettings({ ...settings, vacationActive: e.target.checked })
+            }
+            className="h-5 w-5 accent-indigo-400"
+          />
+        </label>
       </section>
 
       {/* Cloud Sync & Local Backup */}

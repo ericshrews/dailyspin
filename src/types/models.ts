@@ -82,12 +82,15 @@ export interface StreakState {
   maxFreezes: number;
   daysUntilNextFreeze: number;
   frozenDates: string[];
+  pausedDates: string[];
   listenedDates: string[];
   totalListened: number;
   listenedToday: boolean;
   atRiskToday: boolean;
   milestones: Milestone[];
 }
+
+export type LengthFilter = 'any' | 'short';
 
 export interface AppSettings {
   mode: DataSource;
@@ -96,6 +99,11 @@ export interface AppSettings {
   mixGenres: boolean;
   excludeDeluxeLive: boolean;
   maxDailyRerolls: number;
+  lengthFilter: LengthFilter;
+  autoSaveGems: boolean;
+  gemsPlaylistId: string;
+  vacationActive: boolean;
+  vacationDates: string[];
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -105,6 +113,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   mixGenres: true,
   excludeDeluxeLive: true,
   maxDailyRerolls: 2,
+  lengthFilter: 'any',
+  autoSaveGems: true,
+  gemsPlaylistId: '',
+  vacationActive: false,
+  vacationDates: [],
 };
 
 export interface BackupPayload {

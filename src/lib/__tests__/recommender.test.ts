@@ -139,4 +139,33 @@ describe('pickDailyAlbum', () => {
 
     expect(popCount).toBeGreaterThan(90);
   });
+
+  it('prefers short albums (<40m / <=9 tracks) when lengthFilter is "short"', () => {
+    const longAlbum = makeAlbum({
+      id: 'long',
+      artistId: 'a1',
+      durationMs: 75 * 60_000,
+      totalTracks: 18,
+      popularityScore: 99,
+    });
+    const shortAlbum = makeAlbum({
+      id: 'short',
+      artistId: 'a2',
+      durationMs: 34 * 60_000,
+      totalTracks: 8,
+      popularityScore: 60,
+    });
+    const map = new Map([longAlbum, shortAlbum].map((a) => [a.id, a]));
+
+    const pick = pickDailyAlbum({
+      albums: [longAlbum, shortAlbum],
+      recentPicks: [],
+      allAlbumsById: map,
+      settings: { ...DEFAULT_SETTINGS, lengthFilter: 'short' },
+      randomFn: () => 0.5,
+    });
+
+    expect(pick?.album.id).toBe('short');
+    expect(pick?.reason).toContain('Quick spin');
+  });
 });

@@ -97,12 +97,25 @@ export function pickDailyAlbum(params: {
   } = params;
 
   const excluded = new Set(excludeAlbumIds);
-  const candidates = albums.filter(
+  const allEligible = albums.filter(
     (a) => a.status === 'unheard' && !excluded.has(a.id) && a.totalTracks >= 1,
   );
 
-  if (candidates.length === 0) {
+  if (allEligible.length === 0) {
     return null;
+  }
+
+  // Busy-day Short (<40m) filter: prefer albums <= 42m (or <= 9 tracks when duration isn't cached yet)
+  let candidates = allEligible;
+  let usedShortFilter = false;
+  if (settings.lengthFilter === 'short') {
+    const shortPool = allEligible.filter((a) =>
+      a.durationMs > 0 ? a.durationMs <= 42 * 60_000 : a.totalTracks <= 9,
+    );
+    if (shortPool.length > 0) {
+      candidates = shortPool;
+      usedShortFilter = true;
+    }
   }
 
   // Inspect recent picks (most recent first)
@@ -192,7 +205,9 @@ export function pickDailyAlbum(params: {
   const primaryGenre = chosen.album.genres[0];
   const reasonParts: string[] = [];
 
-  if (settings.popularityWeight === 'deep_cuts') {
+  if (usedShortFilter) {
+    reasonParts.push('Quick spin');
+  } else if (settings.popularityWeight === 'deep_cuts') {
     reasonParts.push('Deep cut');
   } else if (chosen.isPopular) {
     reasonParts.push('Essential release');

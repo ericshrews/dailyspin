@@ -12,7 +12,11 @@ import {
 } from './lib/cloudSync';
 import { toLocalDateKey } from './lib/dates';
 import { normalizeAlbumTitle, pickDailyAlbum } from './lib/recommender';
-import { fetchSpotifyAlbumTracks, fetchSpotifyArtistAlbums } from './lib/spotifyApi';
+import {
+  addTrackToDailySpinGems,
+  fetchSpotifyAlbumTracks,
+  fetchSpotifyArtistAlbums,
+} from './lib/spotifyApi';
 import {
   disconnectSpotify,
   handleSpotifyCallback,
@@ -47,6 +51,7 @@ import {
   type AppSettings,
   type Artist,
   type DailyPick,
+  type LengthFilter,
   type ListenLog,
 } from './types/models';
 
@@ -191,7 +196,22 @@ export default function App() {
     () => listenLogs.filter((l) => l.date === todayKey),
     [listenLogs, todayKey],
   );
-  const streak = useMemo(() => calculateStreaks(listenLogs, todayKey), [listenLogs, todayKey]);
+  const streak = useMemo(
+    () => calculateStreaks(listenLogs, todayKey, settings.vacationDates),
+    [listenLogs, todayKey, settings.vacationDates],
+  );
+
+  // Automatically record todayKey as a paused vacation day while Vacation Mode is active
+  useEffect(() => {
+    if (booting || !settings.vacationActive) return;
+    if (settings.vacationDates.includes(todayKey)) return;
+    const nextSettings: AppSettings = {
+      ...settings,
+      vacationDates: Array.from(new Set([...settings.vacationDates, todayKey])).sort(),
+    };
+    setSettings(nextSettings);
+    void saveSettings(nextSettings);
+  }, [booting, settings, todayKey]);
 
   // Self-heal: if today's pick is missing or points to a removed/re-synced album
   // while unheard albums exist in the crate, immediately pick a fresh album.
@@ -489,9 +509,45 @@ export default function App() {
     }
   };
 
+  const handleChangeLengthFilter = async (lengthFilter: LengthFilter) => {
+    const nextSettings: AppSettings = { ...settings, lengthFilter };
+    setSettings(nextSettings);
+    await saveSettings(nextSettings);
+
+    // If today's album hasn't been logged yet and we switched to Short (<40m),
+    // immediately pick a short album if the current one is longer than 42 minutes.
+    if (
+      lengthFilter === 'short' &&
+      todayPick &&
+      todayAlbum &&
+      !todayPick.completedAt &&
+      (todayAlbum.durationMs > 42 * 60_000 ||
+        (todayAlbum.durationMs === 0 && todayAlbum.totalTracks > 9))
+    ) {
+      const picked = pickDailyAlbum({
+        albums,
+        recentPicks: dailyPicks.filter((p) => p.date !== todayKey),
+        allAlbumsById: albumsById,
+        settings: nextSettings,
+      });
+      if (picked && picked.album.id !== todayAlbum.id) {
+        const nextPick: DailyPick = {
+          ...todayPick,
+          albumId: picked.album.id,
+          reason: picked.reason,
+        };
+        await putDailyPick(nextPick);
+        setDailyPicks((prev) => prev.map((p) => (p.date === todayKey ? nextPick : p)));
+        showToast('Switched to a shorter album (<40m) for today!');
+      }
+    }
+  };
+
   const handleSaveListen = async (payload: {
     rating: number;
     favoriteTrack?: string;
+    favoriteTrackId?: string;
+    saveToGems: boolean;
     notes: string;
   }) => {
     if (!todayPick || !todayAlbum) return;
@@ -529,7 +585,34 @@ export default function App() {
     setDailyPicks((prev) => prev.map((p) => (p.date === todayKey ? updatedPick : p)));
 
     setShowLogModal(false);
-    const updatedStreak = calculateStreaks(nextLogs, todayKey);
+    const updatedStreak = calculateStreaks(nextLogs, todayKey, settings.vacationDates);
+
+    if (payload.saveToGems && payload.favoriteTrackId && spotifyConnected) {
+      try {
+        const { playlistId } = await addTrackToDailySpinGems(
+          settings.spotifyClientId,
+          settings.gemsPlaylistId,
+          payload.favoriteTrackId,
+        );
+        if (playlistId !== settings.gemsPlaylistId) {
+          const nextSettings: AppSettings = { ...settings, gemsPlaylistId: playlistId };
+          setSettings(nextSettings);
+          await saveSettings(nextSettings);
+        }
+        showToast(
+          `Logged (${updatedStreak.currentStreak}d streak) & added "${payload.favoriteTrack}" to DailySpin Gems!`,
+        );
+        return;
+      } catch (err) {
+        if (err instanceof Error && err.message === 'NEEDS_PLAYLIST_SCOPE') {
+          showToast(
+            `Logged (${updatedStreak.currentStreak}d streak)! Reconnect Spotify in Settings once to enable DailySpin Gems.`,
+          );
+          return;
+        }
+      }
+    }
+
     showToast(`Logged! ${updatedStreak.currentStreak}-day listening streak active.`);
   };
 
@@ -751,6 +834,10 @@ export default function App() {
             onOpenLogModal={() => setShowLogModal(true)}
             onToggleTrackCheck={handleToggleTrackCheck}
             onBonusSpin={handleBonusSpin}
+            onChangeLengthFilter={handleChangeLengthFilter}
+            onResumeVacation={() =>
+              handleUpdateSettings({ ...settings, vacationActive: false })
+            }
             onGoToArtists={() => setActiveTab('artists')}
           />
         )}
@@ -805,6 +892,8 @@ export default function App() {
       {showLogModal && todayAlbum && (
         <CompleteListenModal
           album={todayAlbum}
+          spotifyConnected={spotifyConnected}
+          defaultSaveToGems={settings.autoSaveGems}
           onClose={() => setShowLogModal(false)}
           onSave={handleSaveListen}
         />

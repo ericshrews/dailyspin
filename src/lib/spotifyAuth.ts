@@ -9,7 +9,7 @@ const STORAGE_KEYS = {
   clientId: 'dailyspin_sp_client_id',
 };
 
-const SCOPES = ['user-follow-read', 'user-top-read'].join(' ');
+const SCOPES = ['user-follow-read', 'user-top-read', 'playlist-modify-private'].join(' ');
 
 export interface SpotifyTokenState {
   accessToken: string;

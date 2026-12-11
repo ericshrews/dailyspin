@@ -324,3 +324,78 @@ export async function fetchSpotifyAlbumTracks(
 
   return { tracks, durationMs, popularityScore };
 }
+
+/**
+ * Adds a standout track to the user's private "DailySpin Gems" Spotify playlist,
+ * creating the playlist automatically on first use (2026 /me/playlists & /items API).
+ */
+export async function addTrackToDailySpinGems(
+  clientId: string,
+  existingPlaylistId: string | undefined,
+  trackId: string,
+): Promise<{ playlistId: string; playlistUrl: string }> {
+  const token = await getValidSpotifyToken(clientId);
+  const rawTrackId = trackId.replace(/^sp_/, '');
+  const trackUri = `spotify:track:${rawTrackId}`;
+
+  let playlistId = existingPlaylistId?.trim() || '';
+
+  if (!playlistId) {
+    await paceRequest();
+    const createRes = await fetch(`${API_BASE}/me/playlists`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: 'DailySpin Gems',
+        description: 'Standout tracks discovered via DailySpin.',
+        public: false,
+      }),
+    });
+
+    if (createRes.status === 403 || createRes.status === 401) {
+      throw new Error('NEEDS_PLAYLIST_SCOPE');
+    }
+    if (!createRes.ok) {
+      throw new Error(`Could not create DailySpin Gems playlist (${createRes.status})`);
+    }
+    const created = (await createRes.json()) as { id: string };
+    playlistId = created.id;
+  }
+
+  await paceRequest();
+  // 2026 Spotify Web API uses /playlists/{id}/items (fallback to /tracks for legacy keys)
+  let addRes = await fetch(`${API_BASE}/playlists/${playlistId}/items`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ uris: [trackUri] }),
+  });
+
+  if (addRes.status === 404) {
+    addRes = await fetch(`${API_BASE}/playlists/${playlistId}/tracks`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ uris: [trackUri] }),
+    });
+  }
+
+  if (addRes.status === 403 || addRes.status === 401) {
+    throw new Error('NEEDS_PLAYLIST_SCOPE');
+  }
+  if (!addRes.ok) {
+    throw new Error(`Could not add track to DailySpin Gems (${addRes.status})`);
+  }
+
+  return {
+    playlistId,
+    playlistUrl: `https://open.spotify.com/playlist/${playlistId}`,
+  };
+}

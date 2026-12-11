@@ -23,7 +23,7 @@ import {
   parseLocalDateKey,
 } from '../lib/dates';
 import { capitalizeGenre } from '../lib/recommender';
-import type { Album, AppSettings, DailyPick, ListenLog, StreakState } from '../types/models';
+import type { Album, AppSettings, DailyPick, LengthFilter, ListenLog, StreakState } from '../types/models';
 
 interface TodayPageProps {
   todayKey: string;
@@ -41,6 +41,8 @@ interface TodayPageProps {
   onOpenLogModal: () => void;
   onToggleTrackCheck: (trackId: string) => void;
   onBonusSpin: () => void;
+  onChangeLengthFilter: (filter: LengthFilter) => void;
+  onResumeVacation: () => void;
   onGoToArtists: () => void;
 }
 
@@ -60,6 +62,8 @@ export function TodayPage({
   onOpenLogModal,
   onToggleTrackCheck,
   onBonusSpin,
+  onChangeLengthFilter,
+  onResumeVacation,
   onGoToArtists,
 }: TodayPageProps) {
   const [isSpinning, setIsSpinning] = useState(false);
@@ -81,6 +85,7 @@ export function TodayPage({
   const weekStrip = useMemo(() => {
     const listenedSet = new Set(streak.listenedDates);
     const frozenSet = new Set(streak.frozenDates);
+    const pausedSet = new Set(streak.pausedDates ?? []);
     return Array.from({ length: 7 }, (_, idx) => {
       const dateKey = addDays(todayKey, idx - 6);
       const d = parseLocalDateKey(dateKey);
@@ -90,9 +95,10 @@ export function TodayPage({
         isToday: dateKey === todayKey,
         listened: listenedSet.has(dateKey),
         frozen: frozenSet.has(dateKey),
+        paused: pausedSet.has(dateKey),
       };
     });
-  }, [streak.listenedDates, streak.frozenDates, todayKey]);
+  }, [streak.listenedDates, streak.frozenDates, streak.pausedDates, todayKey]);
 
   const handleSpinReveal = () => {
     if (isSpinning) return;
@@ -187,15 +193,19 @@ export function TodayPage({
                       ? 'bg-gradient-to-br from-amber-300 to-orange-500 text-zinc-950 shadow-sm shadow-amber-500/30'
                       : day.frozen
                         ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40'
-                        : day.isToday
-                          ? 'bg-white/[0.08] text-amber-300 ring-1 ring-amber-400/60'
-                          : 'bg-white/[0.04] text-zinc-600'
+                        : day.paused
+                          ? 'bg-indigo-500/25 text-indigo-200 ring-1 ring-indigo-400/40'
+                          : day.isToday
+                            ? 'bg-white/[0.08] text-amber-300 ring-1 ring-amber-400/60'
+                            : 'bg-white/[0.04] text-zinc-600'
                   }`}
                 >
                   {day.listened ? (
                     <Check className="h-3 w-3 stroke-[3]" />
                   ) : day.frozen ? (
                     <Snowflake className="h-3 w-3" />
+                  ) : day.paused ? (
+                    <span className="font-mono-num text-[9px] font-bold">II</span>
                   ) : (
                     <span className="h-1.5 w-1.5 rounded-full bg-current opacity-50" />
                   )}
@@ -211,6 +221,53 @@ export function TodayPage({
             ))}
           </div>
         </div>
+
+        {/* Vacation Mode Banner */}
+        {settings.vacationActive && (
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-indigo-400/30 bg-indigo-500/15 px-3.5 py-2.5 text-xs text-indigo-100">
+            <span>Vacation Mode is on — your streak is paused safely.</span>
+            <button
+              type="button"
+              onClick={onResumeVacation}
+              className="shrink-0 rounded-full bg-indigo-400 px-3 py-1 text-[11px] font-bold text-zinc-950"
+            >
+              Resume
+            </button>
+          </div>
+        )}
+
+        {/* Busy-Day Length Filter Pill */}
+        {!currentLog && (
+          <div className="flex items-center justify-between px-1">
+            <span className="font-mono-num text-[10px] uppercase tracking-[0.16em] text-zinc-500">
+              Runtime Filter
+            </span>
+            <div className="flex items-center rounded-full bg-white/[0.05] p-0.5 text-[11px] ring-1 ring-white/10">
+              <button
+                type="button"
+                onClick={() => onChangeLengthFilter('any')}
+                className={`rounded-full px-2.5 py-1 font-medium transition ${
+                  settings.lengthFilter === 'any'
+                    ? 'bg-amber-400 font-semibold text-zinc-950'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Any Length
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeLengthFilter('short')}
+                className={`rounded-full px-2.5 py-1 font-medium transition ${
+                  settings.lengthFilter === 'short'
+                    ? 'bg-amber-400 font-semibold text-zinc-950'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Short &lt;40m
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* SPOILER-FREE HINT & TACTILE VINYL REVEAL */}
         {!pick.revealed ? (

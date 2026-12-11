@@ -80,4 +80,14 @@ describe('calculateStreaks', () => {
     const state = calculateStreaks(logs, '2026-12-10');
     expect(state.milestones.find((m) => m.id === 'genre-5')?.unlocked).toBe(true);
   });
+
+  it('preserves streak across multiple Vacation Mode paused days without consuming freezes', () => {
+    const logs = [makeLog('2026-12-05'), makeLog('2026-12-06'), makeLog('2026-12-10')];
+    const vacationDates = ['2026-12-07', '2026-12-08', '2026-12-09'];
+    const state = calculateStreaks(logs, '2026-12-10', vacationDates);
+    expect(state.currentStreak).toBe(3);
+    expect(state.freezesAvailable).toBe(1); // No freeze burned
+    expect(state.pausedDates).toEqual(vacationDates);
+    expect(state.frozenDates).toEqual([]);
+  });
 });

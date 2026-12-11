@@ -33,6 +33,37 @@ export function HistoryPage({ streak, logs, todayKey, onDeleteLog }: HistoryPage
 
   const listenedSet = useMemo(() => new Set(streak.listenedDates), [streak.listenedDates]);
   const frozenSet = useMemo(() => new Set(streak.frozenDates), [streak.frozenDates]);
+  const pausedSet = useMemo(() => new Set(streak.pausedDates ?? []), [streak.pausedDates]);
+
+  // 5-Star Hall of Fame albums (unique by albumId, newest first)
+  const hallOfFame = useMemo(() => {
+    const seen = new Set<string>();
+    return logs.filter((l) => {
+      if (l.rating < 5 || seen.has(l.albumId)) return false;
+      seen.add(l.albumId);
+      return true;
+    });
+  }, [logs]);
+
+  // Genre Passport breakdown across all logged listens
+  const genrePassport = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const log of logs) {
+      const primary = log.genres[0];
+      if (!primary) continue;
+      const key = primary.toLowerCase();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const sorted = Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+    const max = sorted[0]?.[1] ?? 1;
+    return sorted.map(([genre, count]) => ({
+      genre: genre === 'r&b' ? 'R&B' : genre.replace(/\b\w/g, (c) => c.toUpperCase()),
+      count,
+      pct: Math.round((count / max) * 100),
+    }));
+  }, [logs]);
 
   const calendarCells = useMemo(() => {
     const year = monthCursor.getFullYear();
@@ -160,6 +191,7 @@ export function HistoryPage({ streak, logs, todayKey, onDeleteLog }: HistoryPage
             }
             const isListened = listenedSet.has(cell.dateKey);
             const isFrozen = frozenSet.has(cell.dateKey);
+            const isPaused = pausedSet.has(cell.dateKey);
             const isToday = cell.dateKey === todayKey;
             const isSelected = cell.dateKey === selectedDate;
 
@@ -175,7 +207,9 @@ export function HistoryPage({ streak, logs, todayKey, onDeleteLog }: HistoryPage
                     ? 'bg-gradient-to-br from-amber-400 to-orange-500 font-semibold text-zinc-950 shadow-sm shadow-amber-500/20'
                     : isFrozen
                       ? 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/40'
-                      : 'bg-white/[0.03] text-zinc-400 hover:bg-white/[0.07]'
+                      : isPaused
+                        ? 'bg-indigo-500/20 text-indigo-200 ring-1 ring-indigo-400/40'
+                        : 'bg-white/[0.03] text-zinc-400 hover:bg-white/[0.07]'
                 } ${isToday ? 'ring-2 ring-white/70' : ''} ${
                   isSelected ? 'scale-105 ring-2 ring-amber-300' : ''
                 }`}
@@ -187,13 +221,16 @@ export function HistoryPage({ streak, logs, todayKey, onDeleteLog }: HistoryPage
           })}
         </div>
 
-        <div className="mt-3 flex items-center justify-between text-[11px] text-zinc-500">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1">
               <span className="h-2.5 w-2.5 rounded-sm bg-amber-400" /> Listened
             </span>
             <span className="flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-sm bg-sky-400/50" /> Frozen
+              <span className="h-2.5 w-2.5 rounded-sm bg-sky-400/60" /> Frozen
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-sm bg-indigo-400/60" /> Paused
             </span>
           </div>
           {selectedDate && (
@@ -207,6 +244,69 @@ export function HistoryPage({ streak, logs, todayKey, onDeleteLog }: HistoryPage
           )}
         </div>
       </section>
+
+      {/* 5-Star Hall of Fame Shelf */}
+      {hallOfFame.length > 0 && (
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-500">
+              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+              5★ Hall of Fame ({hallOfFame.length})
+            </h2>
+          </div>
+          <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
+            {hallOfFame.map((log) => (
+              <div
+                key={log.id}
+                className="w-32 shrink-0 rounded-2xl border border-amber-400/20 bg-[#14141b] p-2.5"
+              >
+                {log.albumImageUrl ? (
+                  <img
+                    src={log.albumImageUrl}
+                    alt={log.albumName}
+                    className="aspect-square w-full rounded-xl object-cover ring-1 ring-white/10"
+                  />
+                ) : (
+                  <div className="flex aspect-square w-full items-center justify-center rounded-xl bg-zinc-800">
+                    <Disc3 className="h-6 w-6 text-zinc-500" />
+                  </div>
+                )}
+                <p className="font-display mt-2 truncate text-sm font-semibold text-zinc-100">
+                  {log.albumName}
+                </p>
+                <p className="truncate text-[11px] text-zinc-400">{log.artistName}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Genre Passport */}
+      {genrePassport.length > 0 && (
+        <section className="space-y-2.5 rounded-3xl border border-white/[0.08] bg-[#14141b] p-4">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+            Genre Passport
+          </h2>
+          <div className="space-y-2">
+            {genrePassport.map((item) => (
+              <div key={item.genre} className="space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-zinc-200">{item.genre}</span>
+                  <span className="font-mono-num text-[11px] text-zinc-400">
+                    {item.count} {item.count === 1 ? 'spin' : 'spins'}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-amber-300 via-orange-400 to-teal-400"
+                    style={{ width: `${item.pct}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Milestones */}
       <section className="space-y-2">

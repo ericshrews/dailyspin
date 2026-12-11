@@ -20,8 +20,10 @@ const DAYS_PER_FREEZE = 7;
 export function calculateStreaks(
   logs: ListenLog[],
   todayKey: string = toLocalDateKey(),
+  vacationDates: string[] = [],
 ): StreakState {
   const listenedDateSet = new Set(logs.map((l) => l.date).filter((d) => d <= todayKey));
+  const vacationDateSet = new Set(vacationDates.filter((d) => d <= todayKey));
   const listenedDates = Array.from(listenedDateSet).sort();
 
   const uniqueGenres = new Set<string>();
@@ -39,6 +41,7 @@ export function calculateStreaks(
       maxFreezes: MAX_FREEZES,
       daysUntilNextFreeze: DAYS_PER_FREEZE,
       frozenDates: [],
+      pausedDates: Array.from(vacationDateSet).sort(),
       listenedDates: [],
       totalListened: logs.length,
       listenedToday: false,
@@ -52,6 +55,7 @@ export function calculateStreaks(
   let longestStreak = 0;
   let consecutiveListenedSinceFreeze = 0;
   const frozenDates: string[] = [];
+  const pausedDates: string[] = [];
 
   const firstDate = listenedDates[0];
   let cursor = firstDate;
@@ -71,6 +75,9 @@ export function calculateStreaks(
           freezes += 1;
         }
       }
+    } else if (vacationDateSet.has(cursor)) {
+      // Vacation / Pause day preserves streak without consuming a freeze
+      pausedDates.push(cursor);
     } else if (!isToday) {
       // Missed a past day
       if (runningStreak > 0 && freezes > 0) {
@@ -86,7 +93,8 @@ export function calculateStreaks(
   }
 
   const listenedToday = listenedDateSet.has(todayKey);
-  const atRiskToday = !listenedToday && runningStreak > 0;
+  const pausedToday = vacationDateSet.has(todayKey);
+  const atRiskToday = !listenedToday && !pausedToday && runningStreak > 0;
   const daysUntilNextFreeze =
     freezes >= MAX_FREEZES ? 0 : DAYS_PER_FREEZE - consecutiveListenedSinceFreeze;
 
@@ -97,6 +105,7 @@ export function calculateStreaks(
     maxFreezes: MAX_FREEZES,
     daysUntilNextFreeze,
     frozenDates,
+    pausedDates,
     listenedDates,
     totalListened: logs.length,
     listenedToday,

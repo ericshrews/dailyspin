@@ -13,16 +13,26 @@ const VIBE_TAGS = [
 
 interface CompleteListenModalProps {
   album: Album;
+  spotifyConnected: boolean;
+  defaultSaveToGems: boolean;
   initialRating?: number;
   initialFavoriteTrack?: string;
   initialNotes?: string;
   submitLabel?: string;
   onClose: () => void;
-  onSave: (payload: { rating: number; favoriteTrack?: string; notes: string }) => void;
+  onSave: (payload: {
+    rating: number;
+    favoriteTrack?: string;
+    favoriteTrackId?: string;
+    saveToGems: boolean;
+    notes: string;
+  }) => void;
 }
 
 export function CompleteListenModal({
   album,
+  spotifyConnected,
+  defaultSaveToGems,
   initialRating = 4,
   initialFavoriteTrack = '',
   initialNotes = '',
@@ -32,6 +42,7 @@ export function CompleteListenModal({
 }: CompleteListenModalProps) {
   const [rating, setRating] = useState<number>(initialRating);
   const [favoriteTrack, setFavoriteTrack] = useState<string>(initialFavoriteTrack);
+  const [saveToGems, setSaveToGems] = useState<boolean>(defaultSaveToGems);
   const [selectedVibes, setSelectedVibes] = useState<string[]>([]);
   const [notes, setNotes] = useState<string>(initialNotes);
 
@@ -41,12 +52,16 @@ export function CompleteListenModal({
     );
   };
 
+  const selectedTrackObj = album.tracks.find((t) => t.name === favoriteTrack);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const vibePrefix = selectedVibes.length ? `[${selectedVibes.join(' • ')}] ` : '';
     onSave({
       rating,
       favoriteTrack: favoriteTrack.trim() || undefined,
+      favoriteTrackId: selectedTrackObj?.id,
+      saveToGems: Boolean(saveToGems && spotifyConnected && selectedTrackObj?.id),
       notes: `${vibePrefix}${notes.trim()}`.trim(),
     });
   };
@@ -172,6 +187,17 @@ export function CompleteListenModal({
                 placeholder="Type your standout track…"
                 className="w-full rounded-xl border border-white/10 bg-[#0c0b11] px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-400/60 focus:outline-none"
               />
+            )}
+            {spotifyConnected && selectedTrackObj && album.source === 'spotify' && (
+              <label className="mt-2 flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200 ring-1 ring-emerald-500/25">
+                <input
+                  type="checkbox"
+                  checked={saveToGems}
+                  onChange={(e) => setSaveToGems(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-400"
+                />
+                <span>Also add to my &ldquo;DailySpin Gems&rdquo; Spotify playlist</span>
+              </label>
             )}
           </div>
 
