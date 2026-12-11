@@ -493,7 +493,8 @@ export default function App() {
       rerollsUsed: overrides?.rerollsUsed ?? existing?.rerollsUsed ?? 0,
       rerolledIds: overrides?.rerolledIds ?? existing?.rerolledIds ?? [],
       bonusAlbumIds: overrides?.bonusAlbumIds ?? existing?.bonusAlbumIds ?? [],
-      completedAt: overrides?.completedAt,
+      completedAt:
+        overrides && 'completedAt' in overrides ? overrides.completedAt : existing?.completedAt,
     };
     await putDailyPick(nextPick);
     setDailyPicks((prev) => [...prev.filter((p) => p.date !== todayKey), nextPick]);
@@ -871,6 +872,17 @@ export default function App() {
     await deleteListenLog(logId);
     const nextLogs = listenLogs.filter((l) => l.id !== logId);
     setListenLogs(nextLogs);
+
+    // If no other log references this album, restore its status to 'unheard'
+    if (target) {
+      const stillLogged = nextLogs.some((l) => l.albumId === target.albumId);
+      const targetAlbum = albumsById.get(target.albumId);
+      if (!stillLogged && targetAlbum && targetAlbum.status === 'listened') {
+        const restored: Album = { ...targetAlbum, status: 'unheard' };
+        await putAlbum(restored);
+        setAlbums((prev) => prev.map((a) => (a.id === restored.id ? restored : a)));
+      }
+    }
 
     if (target && target.date === todayKey && todayPick) {
       const stillHasTodayLog = nextLogs.some((l) => l.date === todayKey);

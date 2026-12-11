@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Cloud,
@@ -46,6 +46,10 @@ export function SettingsPage({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setClientIdDraft(settings.spotifyClientId);
+  }, [settings.spotifyClientId]);
 
   const redirectUri = getRedirectUri();
 

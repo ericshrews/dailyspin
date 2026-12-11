@@ -30,6 +30,7 @@ export function HistoryPage({ streak, logs, todayKey, onDeleteLog }: HistoryPage
   });
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [minRating, setMinRating] = useState<number>(0);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const listenedSet = useMemo(() => new Set(streak.listenedDates), [streak.listenedDates]);
   const frozenSet = useMemo(() => new Set(streak.frozenDates), [streak.frozenDates]);
@@ -388,14 +389,36 @@ export function HistoryPage({ streak, logs, todayKey, onDeleteLog }: HistoryPage
                       </h3>
                       <p className="truncate text-xs text-zinc-400">{log.artistName}</p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteLog(log.id)}
-                      title="Delete log"
-                      className="rounded-lg p-1 text-zinc-600 hover:bg-red-500/10 hover:text-red-400"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {confirmDeleteId === log.id ? (
+                      <div className="flex shrink-0 items-center gap-1 rounded-lg border border-red-500/35 bg-red-500/15 px-1.5 py-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="rounded px-1.5 py-0.5 text-[10px] text-zinc-300 hover:bg-white/10"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmDeleteId(null);
+                            onDeleteLog(log.id);
+                          }}
+                          className="rounded bg-red-500 px-2 py-0.5 text-[10px] font-semibold text-white"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(log.id)}
+                        title="Delete log"
+                        className="rounded-lg p-1 text-zinc-600 hover:bg-red-500/10 hover:text-red-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
 
                   <div className="mt-1.5 flex items-center gap-2">
