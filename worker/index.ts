@@ -394,11 +394,282 @@ async function handleGenres(url: URL): Promise<Response> {
   }
 }
 
+const DEEZER_GENRE_MAP: Record<number, string> = {
+  2: 'african',
+  16: 'asian',
+  65: 'mexican',
+  67: 'salsa',
+  71: 'cumbia',
+  75: 'brazilian',
+  81: 'indian',
+  84: 'country',
+  85: 'alternative',
+  95: 'kids',
+  98: 'classical',
+  106: 'electronic',
+  113: 'dance',
+  116: 'hip-hop',
+  122: 'reggaeton',
+  129: 'jazz',
+  132: 'pop',
+  144: 'reggae',
+  152: 'rock',
+  153: 'blues',
+  165: 'r&b',
+  169: 'soul & funk',
+  173: 'soundtrack',
+  186: 'christian',
+  197: 'latin',
+  464: 'metal',
+  466: 'folk',
+};
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function deezerFetchJson<T>(url: string, attempt = 0): Promise<T | null> {
+  const res = await fetch(url, { headers: { 'User-Agent': WORKER_USER_AGENT } });
+  if (res.status === 429 && attempt < 2) {
+    await sleep(750 * (attempt + 1));
+    return deezerFetchJson<T>(url, attempt + 1);
+  }
+  if (!res.ok) return null;
+
+  const json = (await res.json()) as T & { error?: { code?: number; message?: string } };
+  // Deezer returns HTTP 200 with { error: { code: 4 } } when 50 req / 5s quota is hit
+  if (json && typeof json === 'object' && json.error?.code === 4 && attempt < 2) {
+    await sleep(900 * (attempt + 1));
+    return deezerFetchJson<T>(url, attempt + 1);
+  }
+  if (json && typeof json === 'object' && json.error) {
+    return null;
+  }
+  return json;
+}
+
+/**
+ * Search artists via Deezer public API (0 Spotify quota, cached 24h on edge).
+ */
+async function handleCatalogSearch(url: URL): Promise<Response> {
+  const q = url.searchParams.get('q')?.trim();
+  if (!q) {
+    return jsonResponse({ artists: [] }, 200, true);
+  }
+
+  try {
+    const data = await deezerFetchJson<{
+      data?: Array<{
+        id: number;
+        name: string;
+        picture_big?: string;
+        picture_medium?: string;
+        nb_fan?: number;
+      }>;
+    }>(`https://api.deezer.com/search/artist?q=${encodeURIComponent(q)}&limit=10`);
+
+    if (!data?.data) {
+      return jsonResponse({ artists: [] });
+    }
+
+    const artists = data.data.map((a) => ({
+      id: `dz_${a.id}`,
+      deezerId: a.id,
+      name: a.name,
+      imageUrl: a.picture_big || a.picture_medium || undefined,
+      nbFan: a.nb_fan ?? 0,
+    }));
+
+    return jsonResponse({ artists }, 200, true);
+  } catch {
+    return jsonResponse({ artists: [] });
+  }
+}
+
+/**
+ * Fetch an artist's full discography + real fan counts + genres via Deezer public API.
+ * Accepts either ?id=<deezerId> or ?name=<artistName> (works for both dz_* and sp_* artists).
+ */
+async function handleCatalogArtist(url: URL): Promise<Response> {
+  const rawId = url.searchParams.get('id')?.trim().replace(/^dz_/, '');
+  const artistName = url.searchParams.get('name')?.trim();
+  if (!rawId && !artistName) {
+    return jsonResponse({ error: 'Missing id or name' }, 400);
+  }
+
+  try {
+    let deezerId = rawId && /^\d+$/.test(rawId) ? Number(rawId) : null;
+
+    if (!deezerId && artistName) {
+      const search = await deezerFetchJson<{
+        data?: Array<{ id: number; name: string; nb_fan?: number }>;
+      }>(`https://api.deezer.com/search/artist?q=${encodeURIComponent(artistName)}&limit=5`);
+
+      const candidates = search?.data ?? [];
+      const exact =
+        candidates.find((c) => c.name.toLowerCase() === artistName.toLowerCase()) ?? candidates[0];
+      deezerId = exact?.id ?? null;
+    }
+
+    if (!deezerId) {
+      return jsonResponse({ deezerArtistId: null, genres: [], albums: [] }, 200, true);
+    }
+
+    const albumsJson = await deezerFetchJson<{
+      data?: Array<{
+        id: number;
+        title: string;
+        release_date?: string;
+        record_type?: string;
+        fans?: number;
+        genre_id?: number;
+        cover_xl?: string;
+        cover_big?: string;
+        cover_medium?: string;
+      }>;
+    }>(`https://api.deezer.com/artist/${deezerId}/albums?limit=60`);
+
+    if (!albumsJson) {
+      return jsonResponse({ error: 'Catalog temporarily unavailable' }, 502);
+    }
+
+    const rawAlbums = albumsJson.data ?? [];
+    const genreCounts = new Map<string, number>();
+
+    const albums = rawAlbums.map((a) => {
+      const mappedGenre = typeof a.genre_id === 'number' ? DEEZER_GENRE_MAP[a.genre_id] : undefined;
+      if (mappedGenre) {
+        genreCounts.set(mappedGenre, (genreCounts.get(mappedGenre) ?? 0) + 1);
+      }
+      return {
+        id: a.id,
+        title: a.title,
+        releaseDate: a.release_date || '2000-01-01',
+        recordType: (a.record_type || 'album').toLowerCase(),
+        fans: a.fans ?? 0,
+        genre: mappedGenre ?? null,
+        imageUrl: a.cover_xl || a.cover_big || a.cover_medium || undefined,
+      };
+    });
+
+    const genres = Array.from(genreCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 2)
+      .map(([g]) => g);
+
+    return jsonResponse({ deezerArtistId: deezerId, genres, albums }, 200, true);
+  } catch {
+    return jsonResponse({ error: 'Catalog lookup failed' }, 502);
+  }
+}
+
+/**
+ * Fetch an album's tracklist, exact duration, track count, genres, and 30s previews via Deezer.
+ * Accepts ?id=<deezerAlbumId> or ?album=<name>&artist=<name>.
+ */
+async function handleCatalogAlbum(url: URL): Promise<Response> {
+  const rawId = url.searchParams.get('id')?.trim().replace(/^dz_/, '');
+  const albumName = url.searchParams.get('album')?.trim();
+  const artistName = url.searchParams.get('artist')?.trim();
+
+  try {
+    let deezerAlbumId = rawId && /^\d+$/.test(rawId) ? Number(rawId) : null;
+
+    if (!deezerAlbumId && albumName && artistName) {
+      const cleanAlbum = normalizeTitle(albumName);
+      const query = `artist:"${artistName}" album:"${cleanAlbum}"`;
+      let search = await deezerFetchJson<{
+        data?: Array<{ id: number; title: string; artist?: { name?: string } }>;
+      }>(`https://api.deezer.com/search/album?q=${encodeURIComponent(query)}&limit=5`);
+
+      let matches = search?.data ?? [];
+      if (matches.length === 0) {
+        search = await deezerFetchJson<{
+          data?: Array<{ id: number; title: string; artist?: { name?: string } }>;
+        }>(`https://api.deezer.com/search/album?q=${encodeURIComponent(`${cleanAlbum} ${artistName}`)}&limit=5`);
+        matches = search?.data ?? [];
+      }
+
+      const best =
+        matches.find(
+          (m) =>
+            normalizeTitle(m.title) === cleanAlbum &&
+            (m.artist?.name ?? '').toLowerCase() === artistName.toLowerCase(),
+        ) ?? matches[0];
+      deezerAlbumId = best?.id ?? null;
+    }
+
+    if (!deezerAlbumId) {
+      return jsonResponse({ tracks: [], durationMs: 0, totalTracks: 0, genres: [] }, 200, true);
+    }
+
+    const albumJson = await deezerFetchJson<{
+      nb_tracks?: number;
+      duration?: number;
+      fans?: number;
+      genres?: { data?: Array<{ name: string }> };
+      tracks?: {
+        data?: Array<{
+          id: number;
+          title: string;
+          duration?: number;
+          track_position?: number | null;
+          preview?: string;
+        }>;
+      };
+    }>(`https://api.deezer.com/album/${deezerAlbumId}`);
+
+    if (!albumJson) {
+      return jsonResponse({ tracks: [], durationMs: 0, totalTracks: 0, genres: [] });
+    }
+
+    const tracks = (albumJson.tracks?.data ?? []).map((t, idx) => ({
+      id: `dz_${t.id}`,
+      trackNumber: t.track_position ?? idx + 1,
+      name: t.title,
+      durationMs: (t.duration ?? 0) * 1000,
+      previewUrl: t.preview || undefined,
+    }));
+
+    const durationMs =
+      albumJson.duration && albumJson.duration > 0
+        ? albumJson.duration * 1000
+        : tracks.reduce((sum, t) => sum + t.durationMs, 0);
+
+    const genres = (albumJson.genres?.data ?? [])
+      .map((g) => g.name.trim().toLowerCase())
+      .filter((g) => g && g !== 'all')
+      .slice(0, 3);
+
+    return jsonResponse(
+      {
+        tracks,
+        durationMs,
+        totalTracks: albumJson.nb_tracks ?? tracks.length,
+        genres,
+      },
+      200,
+      true,
+    );
+  } catch {
+    return jsonResponse({ tracks: [], durationMs: 0, totalTracks: 0, genres: [] });
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/api/sync') {
       return handleSync(request, env);
+    }
+    if (url.pathname === '/api/catalog/search') {
+      return handleCatalogSearch(url);
+    }
+    if (url.pathname === '/api/catalog/artist') {
+      return handleCatalogArtist(url);
+    }
+    if (url.pathname === '/api/catalog/album') {
+      return handleCatalogAlbum(url);
     }
     if (url.pathname === '/api/popularity') {
       return handlePopularity(url);

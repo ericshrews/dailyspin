@@ -13,6 +13,10 @@ import {
 import { toLocalDateKey } from './lib/dates';
 import { normalizeAlbumTitle, pickDailyAlbum } from './lib/recommender';
 import {
+  fetchCatalogAlbumTracks,
+  fetchCatalogArtistAlbums,
+} from './lib/catalogApi';
+import {
   addTrackToDailySpinGems,
   fetchSpotifyAlbumTracks,
   fetchSpotifyArtistAlbums,
@@ -244,31 +248,57 @@ export default function App() {
     });
   }, [booting, todayPick, todayAlbum, albums, dailyPicks, albumsById, settings, todayKey]);
 
-  // Lazy-load Spotify tracks for today's album if missing
+  // Lazy-load tracks for today's album if missing (Deezer catalog first -> 0 Spotify quota)
   useEffect(() => {
-    if (
-      !todayAlbum ||
-      todayAlbum.source !== 'spotify' ||
-      todayAlbum.tracks.length > 0 ||
-      !spotifyConnected
-    ) {
+    if (!todayAlbum || todayAlbum.source === 'demo' || todayAlbum.tracks.length > 0) {
       return;
     }
     let cancelled = false;
     setLoadingTracks(true);
-    fetchSpotifyAlbumTracks(settings.spotifyClientId, todayAlbum)
-      .then(async ({ tracks, durationMs, popularityScore }) => {
+    (async () => {
+      try {
+        const cat = await fetchCatalogAlbumTracks(todayAlbum);
         if (cancelled) return;
-        const updated: Album = { ...todayAlbum, tracks, durationMs, popularityScore };
-        await putAlbum(updated);
-        setAlbums((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-      })
-      .catch(() => {
+        if (cat && cat.tracks.length > 0) {
+          const updated: Album = {
+            ...todayAlbum,
+            tracks: cat.tracks,
+            durationMs: cat.durationMs || todayAlbum.durationMs,
+            totalTracks: cat.totalTracks || cat.tracks.length,
+            genres:
+              todayAlbum.genres.length === 0 ||
+              (todayAlbum.genres.length === 1 && todayAlbum.genres[0].toLowerCase() === 'music')
+                ? cat.genres.length > 0
+                  ? cat.genres
+                  : todayAlbum.genres
+                : todayAlbum.genres,
+          };
+          await putAlbum(updated);
+          if (!cancelled) {
+            setAlbums((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+          }
+          return;
+        }
+
+        // Static-host fallback to Spotify API if connected and album has a Spotify ID
+        if (spotifyConnected && todayAlbum.id.startsWith('sp_')) {
+          const { tracks, durationMs, popularityScore } = await fetchSpotifyAlbumTracks(
+            settings.spotifyClientId,
+            todayAlbum,
+          );
+          if (cancelled) return;
+          const updated: Album = { ...todayAlbum, tracks, durationMs, popularityScore };
+          await putAlbum(updated);
+          if (!cancelled) {
+            setAlbums((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+          }
+        }
+      } catch {
         // Non-fatal; tracklist shows offline fallback
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setLoadingTracks(false);
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };
@@ -587,12 +617,16 @@ export default function App() {
     setShowLogModal(false);
     const updatedStreak = calculateStreaks(nextLogs, todayKey, settings.vacationDates);
 
-    if (payload.saveToGems && payload.favoriteTrackId && spotifyConnected) {
+    if (payload.saveToGems && (payload.favoriteTrackId || payload.favoriteTrack) && spotifyConnected) {
       try {
         const { playlistId } = await addTrackToDailySpinGems(
           settings.spotifyClientId,
           settings.gemsPlaylistId,
-          payload.favoriteTrackId,
+          {
+            id: payload.favoriteTrackId,
+            name: payload.favoriteTrack,
+            artistName: todayAlbum.artistName,
+          },
         );
         if (playlistId !== settings.gemsPlaylistId) {
           const nextSettings: AppSettings = { ...settings, gemsPlaylistId: playlistId };
@@ -649,25 +683,51 @@ export default function App() {
     setAlbums((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
   };
 
+  const fetchLiveArtistDiscography = async (
+    artist: Artist,
+  ): Promise<{ albums: Album[]; genres: string[] }> => {
+    // Primary: Deezer public catalog via Cloudflare Worker (0 Spotify quota!)
+    const catalog = await fetchCatalogArtistAlbums(artist, settings.excludeDeluxeLive);
+    if (catalog && catalog.albums.length > 0) {
+      return catalog;
+    }
+
+    // Fallback: Spotify API (used on static hosts without Worker or if artist not on Deezer)
+    if (spotifyConnected && artist.id.startsWith('sp_')) {
+      const spAlbums = await fetchSpotifyArtistAlbums(
+        settings.spotifyClientId,
+        artist,
+        settings.excludeDeluxeLive,
+      );
+      return { albums: spAlbums, genres: spAlbums[0]?.genres ?? artist.genres };
+    }
+
+    if (catalog) {
+      return catalog;
+    }
+
+    throw new Error(`Could not load discography for ${artist.name}.`);
+  };
+
   const handleAddArtist = async (artist: Artist) => {
     let fetchedAlbums: Album[] = [];
+    let discoveredGenres: string[] = artist.genres;
 
     if (artist.source === 'demo') {
       const fullDemo = getDemoCatalog();
       fetchedAlbums = fullDemo.albums.filter((a) => a.artistId === artist.id);
     } else {
-      fetchedAlbums = await fetchSpotifyArtistAlbums(
-        settings.spotifyClientId,
-        artist,
-        settings.excludeDeluxeLive,
-      );
+      const res = await fetchLiveArtistDiscography(artist);
+      fetchedAlbums = res.albums;
+      discoveredGenres = res.genres;
     }
 
     const enrichedArtist: Artist =
-      fetchedAlbums[0]?.genres?.length &&
+      discoveredGenres.length > 0 &&
+      discoveredGenres[0].toLowerCase() !== 'music' &&
       (artist.genres.length === 0 ||
         (artist.genres.length === 1 && artist.genres[0].toLowerCase() === 'music'))
-        ? { ...artist, genres: fetchedAlbums[0].genres }
+        ? { ...artist, genres: discoveredGenres }
         : artist;
 
     // Only persist artist & albums after fetch succeeds (prevents ghost 0-album artists)
@@ -686,24 +746,21 @@ export default function App() {
 
   const handleSyncArtist = async (artist: Artist) => {
     if (artist.source !== 'spotify') return;
-    const synced = await fetchSpotifyArtistAlbums(
-      settings.spotifyClientId,
-      artist,
-      settings.excludeDeluxeLive,
-    );
+    const { albums: synced, genres: discoveredGenres } = await fetchLiveArtistDiscography(artist);
 
     if (
-      synced[0]?.genres?.length &&
+      discoveredGenres.length > 0 &&
+      discoveredGenres[0].toLowerCase() !== 'music' &&
       (artist.genres.length === 0 ||
         (artist.genres.length === 1 && artist.genres[0].toLowerCase() === 'music'))
     ) {
-      const enrichedArtist: Artist = { ...artist, genres: synced[0].genres };
+      const enrichedArtist: Artist = { ...artist, genres: discoveredGenres };
       await putArtist(enrichedArtist);
       setArtists((prev) => prev.map((a) => (a.id === enrichedArtist.id ? enrichedArtist : a)));
     }
 
     // Preserve status & checked tracks by ID OR normalized canonical title
-    // (so upgrading Standard -> Deluxe never loses your listened/heard status)
+    // (so upgrading Standard -> Deluxe or sp_ -> dz_ never loses your listened/heard status)
     const existingForArtist = albums.filter((a) => a.artistId === artist.id);
     const existingByNormTitle = new Map<string, Album>();
     for (const old of existingForArtist) {

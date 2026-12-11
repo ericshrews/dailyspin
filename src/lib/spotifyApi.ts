@@ -370,11 +370,27 @@ export async function fetchSpotifyAlbumTracks(
 export async function addTrackToDailySpinGems(
   clientId: string,
   existingPlaylistId: string | undefined,
-  trackId: string,
+  track: { id?: string; name?: string; artistName?: string },
 ): Promise<{ playlistId: string; playlistUrl: string }> {
   const token = await getValidSpotifyToken(clientId);
-  const rawTrackId = trackId.replace(/^sp_/, '');
-  const trackUri = `spotify:track:${rawTrackId}`;
+
+  let trackUri = '';
+  if (track.id && track.id.startsWith('sp_')) {
+    trackUri = `spotify:track:${track.id.replace(/^sp_/, '')}`;
+  } else if (track.name && track.artistName) {
+    const q = `track:"${track.name}" artist:"${track.artistName}"`;
+    const search = await spotifyFetch<{ tracks?: { items: Array<{ id: string }> } }>(
+      clientId,
+      `/search?type=track&limit=1&q=${encodeURIComponent(q)}`,
+    );
+    const match = search.tracks?.items?.[0];
+    if (!match) {
+      throw new Error(`Could not find "${track.name}" on Spotify.`);
+    }
+    trackUri = `spotify:track:${match.id}`;
+  } else {
+    throw new Error('Missing track info for DailySpin Gems.');
+  }
 
   let playlistId = existingPlaylistId?.trim() || '';
 

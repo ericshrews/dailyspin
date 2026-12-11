@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { getDemoCatalog } from '../data/demoCatalog';
+import { searchCatalogArtists } from '../lib/catalogApi';
 import { capitalizeGenre } from '../lib/recommender';
 import { fetchUserSpotifyArtists, searchSpotifyArtists } from '../lib/spotifyApi';
 import type { Album, AppSettings, Artist } from '../types/models';
@@ -84,6 +85,12 @@ export function ArtistsPage({
 
   const isLiveSpotify = settings.mode === 'spotify' && spotifyConnected;
   const addedIds = useMemo(() => new Set(artists.map((a) => a.id)), [artists]);
+  const addedNames = useMemo(
+    () => new Set(artists.map((a) => a.name.trim().toLowerCase())),
+    [artists],
+  );
+  const isArtistAdded = (artist: Artist) =>
+    addedIds.has(artist.id) || addedNames.has(artist.name.trim().toLowerCase());
 
   const demoAvailable = useMemo(() => {
     const allDemo = getDemoCatalog().artists;
@@ -97,16 +104,31 @@ export function ArtistsPage({
     );
   }, [addedIds, query]);
 
-  const handleSpotifySearch = async (e: React.FormEvent) => {
+  const searchLiveArtists = async (term: string): Promise<Artist[]> => {
+    // Primary: Deezer catalog via Cloudflare Worker (0 Spotify quota!)
+    const catalogResults = await searchCatalogArtists(term);
+    if (catalogResults !== null) {
+      return catalogResults;
+    }
+    // Fallback on static hosts without Worker: Spotify Search API
+    if (isLiveSpotify) {
+      return searchSpotifyArtists(settings.spotifyClientId, term);
+    }
+    return [];
+  };
+
+  const handleArtistSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!query.trim()) return;
-    if (!isLiveSpotify) return;
 
     setSearching(true);
     setSearchError(null);
     try {
-      const results = await searchSpotifyArtists(settings.spotifyClientId, query);
+      const results = await searchLiveArtists(query);
       setSearchResults(results);
+      if (results.length === 0) {
+        setSearchError(`No artists found matching "${query.trim()}".`);
+      }
     } catch (err) {
       setSearchError(err instanceof Error ? err.message : 'Search failed');
     } finally {
@@ -144,36 +166,22 @@ export function ArtistsPage({
     const rows: BulkMatchRow[] = [];
 
     try {
-      if (isLiveSpotify) {
-        for (let i = 0; i < names.length; i++) {
-          const name = names[i];
-          setBulkStatus(`Matching ${i + 1} / ${names.length}: ${name}…`);
-          const found = await searchSpotifyArtists(settings.spotifyClientId, name);
-          const best = found[0] ?? null;
-          const already = best ? addedIds.has(best.id) : false;
-          rows.push({
-            query: name,
-            match: best,
-            selected: Boolean(best) && !already,
-            alreadyAdded: already,
-          });
-        }
-      } else {
-        const allDemo = getDemoCatalog().artists;
-        for (const name of names) {
-          const lower = name.toLowerCase();
-          const best =
-            allDemo.find((a) => a.name.toLowerCase() === lower) ??
-            allDemo.find((a) => a.name.toLowerCase().includes(lower)) ??
-            null;
-          const already = best ? addedIds.has(best.id) : false;
-          rows.push({
-            query: name,
-            match: best,
-            selected: Boolean(best) && !already,
-            alreadyAdded: already,
-          });
-        }
+      for (let i = 0; i < names.length; i++) {
+        const name = names[i];
+        setBulkStatus(`Matching ${i + 1} / ${names.length}: ${name}…`);
+        const found = await searchLiveArtists(name);
+        const lower = name.toLowerCase();
+        const best =
+          found.find((a) => a.name.toLowerCase() === lower) ??
+          found[0] ??
+          null;
+        const already = best ? isArtistAdded(best) : false;
+        rows.push({
+          query: name,
+          match: best,
+          selected: Boolean(best) && !already,
+          alreadyAdded: already,
+        });
       }
       setBulkMatches(rows);
       setBulkStatus(null);
@@ -191,16 +199,26 @@ export function ArtistsPage({
     if (toAdd.length === 0) return;
 
     setBulkAdding(true);
+    setSearchError(null);
+    const failedNames: string[] = [];
     try {
       for (let i = 0; i < toAdd.length; i++) {
         setBulkStatus(`Syncing ${i + 1} / ${toAdd.length}: ${toAdd[i].name}…`);
-        await onAddArtist(toAdd[i]);
+        try {
+          await onAddArtist(toAdd[i]);
+        } catch {
+          failedNames.push(toAdd[i].name);
+        }
       }
-      setPasteText('');
-      setBulkMatches(null);
-      setShowPasteBox(false);
-    } catch (err) {
-      setSearchError(err instanceof Error ? err.message : 'Failed adding some artists.');
+      if (failedNames.length > 0) {
+        setSearchError(
+          `Added ${toAdd.length - failedNames.length}/${toAdd.length} artists. Could not sync: ${failedNames.join(', ')}.`,
+        );
+      } else {
+        setPasteText('');
+        setBulkMatches(null);
+        setShowPasteBox(false);
+      }
     } finally {
       setBulkStatus(null);
       setBulkAdding(false);
@@ -285,8 +303,7 @@ export function ArtistsPage({
             <div>
               <h2 className="text-sm font-semibold text-amber-200">Paste a List of Artists</h2>
               <p className="mt-0.5 text-xs text-zinc-400">
-                One artist per line or comma-separated — paste straight from Notes.
-                {!isLiveSpotify && ' (Connect Spotify in Settings to match any artist.)'}
+                One artist per line or comma-separated — paste 40+ straight from Notes.
               </p>
             </div>
             <button
@@ -409,28 +426,22 @@ export function ArtistsPage({
       )}
 
       {/* Search Bar */}
-      <form onSubmit={handleSpotifySearch} className="relative">
+      <form onSubmit={handleArtistSearch} className="relative">
         <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
         <input
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={
-            isLiveSpotify
-              ? 'Search any artist on Spotify…'
-              : 'Filter demo artists or genres…'
-          }
+          placeholder="Search any artist…"
           className="w-full rounded-2xl border border-white/10 bg-[#14141b] py-3 pl-10 pr-20 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400/50 focus:outline-none"
         />
-        {isLiveSpotify && (
-          <button
-            type="submit"
-            disabled={searching || !query.trim()}
-            className="absolute right-2 top-1/2 -translate-y-1/2 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-semibold text-zinc-950 disabled:opacity-40"
-          >
-            {searching ? '…' : 'Search'}
-          </button>
-        )}
+        <button
+          type="submit"
+          disabled={searching || !query.trim()}
+          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-semibold text-zinc-950 disabled:opacity-40"
+        >
+          {searching ? '…' : 'Search'}
+        </button>
       </form>
 
       {searchError && (
@@ -464,7 +475,7 @@ export function ArtistsPage({
           ) : (
             <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
               {importCandidates.map((artist) => {
-                const alreadyAdded = addedIds.has(artist.id);
+                const alreadyAdded = isArtistAdded(artist);
                 const busy = busyArtistId === artist.id;
                 return (
                   <div
@@ -520,12 +531,12 @@ export function ArtistsPage({
         </div>
       )}
 
-      {/* Search Results (Spotify) */}
-      {isLiveSpotify && searchResults.length > 0 && (
+      {/* Search Results */}
+      {searchResults.length > 0 && (
         <section className="space-y-2">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-              Spotify Search Results
+              Search Results
             </h2>
             <button
               type="button"
@@ -536,7 +547,7 @@ export function ArtistsPage({
             </button>
           </div>
           {searchResults.map((artist) => {
-            const alreadyAdded = addedIds.has(artist.id);
+            const alreadyAdded = isArtistAdded(artist);
             const busy = busyArtistId === artist.id;
             return (
               <div
@@ -755,7 +766,7 @@ export function ArtistsPage({
                       </div>
                     ) : (
                       <>
-                        {artist.source === 'spotify' && isLiveSpotify && (
+                        {artist.source === 'spotify' && (
                           <button
                             type="button"
                             onClick={() => handleSync(artist)}
