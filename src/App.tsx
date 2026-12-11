@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BottomNav, type TabId } from './components/BottomNav';
 import { CompleteListenModal } from './components/CompleteListenModal';
 import { TopBar } from './components/TopBar';
 import { getDemoCatalog, getStarterDemoData } from './data/demoCatalog';
+import { pullCloudState, pushCloudState, type CloudSyncStatus } from './lib/cloudSync';
 import { toLocalDateKey } from './lib/dates';
 import { normalizeAlbumTitle, pickDailyAlbum } from './lib/recommender';
 import { fetchSpotifyAlbumTracks, fetchSpotifyArtistAlbums } from './lib/spotifyApi';
@@ -56,6 +57,9 @@ export default function App() {
   const [loadingTracks, setLoadingTracks] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [todayKey, setTodayKey] = useState<string>(() => toLocalDateKey());
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('idle');
+  const [lastCloudSyncAt, setLastCloudSyncAt] = useState<string | null>(null);
+  const cloudHydratedRef = useRef(false);
 
   // Keep todayKey accurate when the mobile PWA stays open overnight or resumes from background
   useEffect(() => {
@@ -241,6 +245,84 @@ export default function App() {
       cancelled = true;
     };
   }, [todayAlbum, spotifyConnected, settings.spotifyClientId]);
+
+  // Initial Cloudflare D1 cloud pull once booted & Spotify is connected
+  useEffect(() => {
+    if (booting || !spotifyConnected || cloudHydratedRef.current) return;
+    let cancelled = false;
+    setCloudStatus('syncing');
+
+    pullCloudState(settings.spotifyClientId)
+      .then(async (res) => {
+        if (cancelled) return;
+        if (!res.available) {
+          setCloudStatus('unavailable');
+          return;
+        }
+        cloudHydratedRef.current = true;
+        if (res.exists && res.payload) {
+          const localSpotifyCount = artists.filter((a) => a.source === 'spotify').length;
+          const cloudSpotifyCount = res.payload.artists.filter((a) => a.source === 'spotify').length;
+          const shouldRestore =
+            (localSpotifyCount === 0 && cloudSpotifyCount > 0) ||
+            res.payload.listenLogs.length > listenLogs.length;
+
+          if (shouldRestore) {
+            await restoreBackup({
+              ...res.payload,
+              settings: {
+                ...res.payload.settings,
+                spotifyClientId: settings.spotifyClientId,
+                mode: 'spotify',
+              },
+            });
+            await hydrateFromDb(todayKey);
+            showToast('Synced your crate & streaks from Cloudflare!');
+          }
+        }
+        setLastCloudSyncAt(res.updatedAt ?? new Date().toISOString());
+        setCloudStatus('synced');
+      })
+      .catch(() => {
+        if (!cancelled) setCloudStatus('error');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [booting, spotifyConnected, settings.spotifyClientId, artists, listenLogs.length, hydrateFromDb, todayKey, showToast]);
+
+  // Debounced auto-push to Cloudflare D1 when local state changes
+  useEffect(() => {
+    if (
+      booting ||
+      !spotifyConnected ||
+      !cloudHydratedRef.current ||
+      cloudStatus === 'unavailable'
+    ) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setCloudStatus('syncing');
+      const json = serializeBackup({ settings, artists, albums, dailyPicks, listenLogs });
+      pushCloudState(settings.spotifyClientId, json)
+        .then((res) => {
+          if (!res.available) {
+            setCloudStatus('unavailable');
+            return;
+          }
+          setLastCloudSyncAt(res.updatedAt ?? new Date().toISOString());
+          setCloudStatus('synced');
+        })
+        .catch(() => {
+          setCloudStatus('error');
+        });
+    }, 2000);
+
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [artists, albums, dailyPicks, listenLogs, settings, spotifyConnected, booting]);
 
   const ensureTodayPickFromPool = async (
     poolAlbums: Album[],
@@ -635,6 +717,28 @@ export default function App() {
           <SettingsPage
             settings={settings}
             spotifyConnected={spotifyConnected}
+            cloudStatus={cloudStatus}
+            lastCloudSyncAt={lastCloudSyncAt}
+            onCloudSyncNow={async () => {
+              if (!spotifyConnected) return;
+              setCloudStatus('syncing');
+              try {
+                const json = serializeBackup({ settings, artists, albums, dailyPicks, listenLogs });
+                const res = await pushCloudState(settings.spotifyClientId, json);
+                if (!res.available) {
+                  setCloudStatus('unavailable');
+                  showToast('Cloud sync activates once deployed on Cloudflare Pages + D1.');
+                  return;
+                }
+                cloudHydratedRef.current = true;
+                setLastCloudSyncAt(res.updatedAt ?? new Date().toISOString());
+                setCloudStatus('synced');
+                showToast('Synced to Cloudflare D1!');
+              } catch (err) {
+                setCloudStatus('error');
+                showToast(err instanceof Error ? err.message : 'Cloud sync failed.');
+              }
+            }}
             onUpdateSettings={handleUpdateSettings}
             onDisconnectSpotify={handleDisconnectSpotify}
             onExportBackup={handleExportBackup}

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   Check,
+  Cloud,
   Copy,
   Download,
   ExternalLink,
@@ -9,12 +10,16 @@ import {
   Sliders,
   Upload,
 } from 'lucide-react';
+import type { CloudSyncStatus } from '../lib/cloudSync';
 import { getRedirectUri, startSpotifyLogin } from '../lib/spotifyAuth';
 import type { AppSettings, PopularityWeight } from '../types/models';
 
 interface SettingsPageProps {
   settings: AppSettings;
   spotifyConnected: boolean;
+  cloudStatus: CloudSyncStatus;
+  lastCloudSyncAt: string | null;
+  onCloudSyncNow: () => Promise<void>;
   onUpdateSettings: (next: AppSettings) => void;
   onDisconnectSpotify: () => void;
   onExportBackup: () => void;
@@ -25,6 +30,9 @@ interface SettingsPageProps {
 export function SettingsPage({
   settings,
   spotifyConnected,
+  cloudStatus,
+  lastCloudSyncAt,
+  onCloudSyncNow,
   onUpdateSettings,
   onDisconnectSpotify,
   onExportBackup,
@@ -274,13 +282,32 @@ export function SettingsPage({
         </label>
       </section>
 
-      {/* Local Data & Backup */}
+      {/* Cloud Sync & Local Backup */}
       <section className="space-y-3 rounded-3xl border border-white/[0.08] bg-[#14141b] p-4">
-        <div>
-          <h2 className="text-sm font-semibold text-zinc-100">Local Backup &amp; Data</h2>
-          <p className="text-xs text-zinc-400">
-            Everything stays private on your device. Export anytime to move phones.
-          </p>
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-zinc-100">Cloud Sync &amp; Backup</h2>
+            <p className="text-xs text-zinc-400">
+              {cloudStatus === 'synced'
+                ? `Synced to Cloudflare${lastCloudSyncAt ? ` • ${new Date(lastCloudSyncAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`
+                : cloudStatus === 'syncing'
+                  ? 'Syncing with Cloudflare…'
+                  : cloudStatus === 'unavailable'
+                    ? 'Local-only on this host. Deploy on Cloudflare Pages + D1 for automatic cloud sync.'
+                    : 'Connect Spotify to enable automatic Cloudflare cloud sync across devices.'}
+            </p>
+          </div>
+          {spotifyConnected && cloudStatus !== 'unavailable' && (
+            <button
+              type="button"
+              onClick={onCloudSyncNow}
+              disabled={cloudStatus === 'syncing'}
+              className="flex shrink-0 items-center gap-1 rounded-full bg-sky-500/15 px-3 py-1.5 text-[11px] font-semibold text-sky-300 ring-1 ring-sky-400/30 hover:bg-sky-500/25 disabled:opacity-50"
+            >
+              <Cloud className="h-3.5 w-3.5" />
+              {cloudStatus === 'syncing' ? 'Syncing…' : 'Sync Now'}
+            </button>
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
