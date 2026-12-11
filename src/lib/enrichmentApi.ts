@@ -11,7 +11,7 @@ export async function fetchLinerNotes(
 ): Promise<LinerNotes | null> {
   try {
     const res = await fetch(
-      `/api/liner-notes?album=${encodeURIComponent(albumName)}&artist=${encodeURIComponent(artistName)}`,
+      `/api/liner-notes?album=${encodeURIComponent(albumName)}&artist=${encodeURIComponent(artistName)}&v=2`,
     );
     if (!res.ok) return null;
     const contentType = res.headers.get('content-type') ?? '';

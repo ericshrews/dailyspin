@@ -380,13 +380,14 @@ async function fetchAlbumThemes(pageTitle: string, introExtract: string): Promis
       return { title: cur.title, body };
     });
 
-    const firstGoodParagraph = (body: string): string | null => {
-      const paragraphs = body
+    const getParagraphs = (body: string): string[] =>
+      body
         .split(/\n+/)
         .map((p) => p.trim())
         .filter((p) => p.length >= 60 && !p.startsWith('='));
-      return paragraphs[0] ?? null;
-    };
+
+    const THEMATIC_RE =
+      /\b(theme|themes|lyrical|lyrics|concept|explores|deals with|centers on|centres on|meaning|story|autobiographical|reflects|inspired by|personal|emotion|emotions|love|loss|grief|breakup|heartbreak|identity|nostalgia|isolation|mental health|growing up|society|politics|struggle)\b/i;
 
     const pickByPattern = (
       headingPattern: RegExp,
@@ -394,17 +395,12 @@ async function fetchAlbumThemes(pageTitle: string, introExtract: string): Promis
     ): string | null => {
       for (const sec of sections) {
         if (!headingPattern.test(sec.title)) continue;
-        const para = firstGoodParagraph(sec.body);
-        if (!para) continue;
-        if (
-          requireThematicWords &&
-          !/\b(theme|themes|lyrical|lyrics|concept|explores|deals with|centers on|centres on|about|meaning|story|autobiographical|reflects|inspired by|personal|emotion|emotions)\b/i.test(
-            para,
-          )
-        ) {
-          continue;
-        }
-        const trimmed = trimToSentences(para, 3, 440);
+        const paragraphs = getParagraphs(sec.body);
+        const match = requireThematicWords
+          ? paragraphs.find((p) => THEMATIC_RE.test(p))
+          : paragraphs[0];
+        if (!match) continue;
+        const trimmed = trimToSentences(match, 3, 440);
         if (trimmed && trimmed.toLowerCase() !== introExtract.toLowerCase()) {
           return trimmed;
         }
@@ -412,11 +408,32 @@ async function fetchAlbumThemes(pageTitle: string, introExtract: string): Promis
       return null;
     };
 
-    return (
+    const directHit =
       pickByPattern(/\b(themes?|lyrics?|lyrical|concept|narrative|storyline|meaning|subject matter)\b/i) ??
-      pickByPattern(/\b(composition|musical style|music and lyrics|style and themes|music)\b/i, true) ??
-      pickByPattern(/\b(background|writing|development)\b/i, true)
-    );
+      pickByPattern(/\b(composition|musical style|music and lyrics|style and themes|music|songs)\b/i, true) ??
+      pickByPattern(/\b(background|writing|development|recording|production|overview)\b/i, true);
+
+    if (directHit) return directHit;
+
+    // Last resort: scan any non-chart/non-tracklist section for an explicit themes/lyrics sentence
+    for (const sec of sections) {
+      if (/\b(track listing|personnel|charts|certifications|release history|references|external links)\b/i.test(sec.title)) {
+        continue;
+      }
+      const match = getParagraphs(sec.body).find((p) =>
+        /\b(lyrical themes|themes of|concept album|lyrics explore|lyrics deal|lyrics focus|explores themes)\b/i.test(
+          p,
+        ),
+      );
+      if (match) {
+        const trimmed = trimToSentences(match, 3, 440);
+        if (trimmed && trimmed.toLowerCase() !== introExtract.toLowerCase()) {
+          return trimmed;
+        }
+      }
+    }
+
+    return null;
   } catch {
     return null;
   }
