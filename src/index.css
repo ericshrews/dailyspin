@@ -42,6 +42,12 @@
   letter-spacing: -0.022em;
 }
 
+/* Distinctive music-label display font for the DailySpin masthead wordmark */
+.font-brand {
+  font-family: 'Syne', 'Fraunces', -apple-system, sans-serif;
+  letter-spacing: -0.035em;
+}
+
 /* Stylistic geometric record-sleeve typography for dates, years, genres, and readouts */
 .font-mono-num,
 .font-meta {

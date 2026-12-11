@@ -983,7 +983,12 @@ export default function App() {
   if (booting) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-[#09080c] text-[#7c766e]">
-        <span className="font-display text-2xl tracking-tight text-[#f5f2eb]">DailySpin…</span>
+        <span className="font-brand text-2xl font-extrabold">
+          <span className="text-[#f5f2eb]">Daily</span>
+          <span className="bg-gradient-to-r from-[#f49a7c] via-[#eb6b47] to-[#e8a838] bg-clip-text text-transparent">
+            Spin
+          </span>
+        </span>
       </div>
     );
   }
