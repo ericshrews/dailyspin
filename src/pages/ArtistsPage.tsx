@@ -24,6 +24,8 @@ interface ArtistsPageProps {
   onAddArtist: (artist: Artist) => Promise<void>;
   onRemoveArtist: (artistId: string) => Promise<void>;
   onSyncArtist: (artist: Artist) => Promise<void>;
+  onClearDemoArtists: () => Promise<void>;
+  onClearAllArtists: () => Promise<void>;
   onGoToSettings: () => void;
 }
 
@@ -42,6 +44,8 @@ export function ArtistsPage({
   onAddArtist,
   onRemoveArtist,
   onSyncArtist,
+  onClearDemoArtists,
+  onClearAllArtists,
   onGoToSettings,
 }: ArtistsPageProps) {
   const [query, setQuery] = useState('');
@@ -52,6 +56,7 @@ export function ArtistsPage({
   const [importCandidates, setImportCandidates] = useState<Artist[] | null>(null);
   const [busyArtistId, setBusyArtistId] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   // Bulk Paste List state
   const [showPasteBox, setShowPasteBox] = useState(false);
@@ -593,13 +598,58 @@ export function ArtistsPage({
 
       {/* Active Roster */}
       <section className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-            Active Roster ({artists.length})
-          </h2>
-          <span className="font-mono-num text-[11px] text-zinc-500">
-            {albums.filter((a) => a.status === 'unheard').length} unheard albums
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+              Active Roster ({artists.length})
+            </h2>
+            <span className="font-mono-num text-[11px] text-zinc-500">
+              • {albums.filter((a) => a.status === 'unheard').length} unheard
+            </span>
+          </div>
+
+          {artists.length > 0 && (
+            <div className="flex items-center gap-1.5">
+              {isLiveSpotify && artists.some((a) => a.source === 'demo') && (
+                <button
+                  type="button"
+                  onClick={onClearDemoArtists}
+                  className="rounded-full bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-zinc-300 ring-1 ring-white/10 hover:bg-white/10"
+                >
+                  Remove Demo
+                </button>
+              )}
+              {confirmClearAll ? (
+                <div className="flex items-center gap-1 rounded-full border border-red-500/40 bg-red-500/15 px-2 py-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearAll(false)}
+                    className="px-1.5 py-0.5 text-[11px] text-zinc-300"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setConfirmClearAll(false);
+                      await onClearAllArtists();
+                    }}
+                    className="rounded-full bg-red-500 px-2.5 py-0.5 text-[11px] font-semibold text-white"
+                  >
+                    Confirm Clear
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAll(true)}
+                  className="rounded-full border border-red-500/25 bg-red-500/10 px-2.5 py-1 text-[11px] font-medium text-red-300 hover:bg-red-500/20"
+                >
+                  Clear All
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {artists.length === 0 ? (

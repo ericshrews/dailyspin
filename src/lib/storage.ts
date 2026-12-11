@@ -120,6 +120,17 @@ export async function deleteArtistAndAlbums(artistId: string): Promise<void> {
   await tx.done;
 }
 
+export async function clearArtistsAndAlbums(): Promise<void> {
+  const db = await getDb();
+  const tx = db.transaction(['artists', 'albums', 'dailyPicks'], 'readwrite');
+  await Promise.all([
+    tx.objectStore('artists').clear(),
+    tx.objectStore('albums').clear(),
+    tx.objectStore('dailyPicks').clear(),
+  ]);
+  await tx.done;
+}
+
 export async function putAlbums(albums: Album[]): Promise<void> {
   const db = await getDb();
   const tx = db.transaction('albums', 'readwrite');

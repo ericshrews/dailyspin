@@ -13,6 +13,7 @@ import {
 } from './lib/spotifyAuth';
 import {
   clearAllData,
+  clearArtistsAndAlbums,
   deleteArtistAndAlbums,
   deleteListenLog,
   loadAllState,
@@ -471,6 +472,26 @@ export default function App() {
     showToast('Artist removed from crate.');
   };
 
+  const handleClearDemoArtists = async () => {
+    const demoIds = artists.filter((a) => a.source === 'demo').map((a) => a.id);
+    if (demoIds.length === 0) return;
+    for (const id of demoIds) {
+      await deleteArtistAndAlbums(id);
+    }
+    const demoSet = new Set(demoIds);
+    setArtists((prev) => prev.filter((a) => !demoSet.has(a.id)));
+    setAlbums((prev) => prev.filter((a) => !demoSet.has(a.artistId)));
+    showToast(`Removed ${demoIds.length} demo artist${demoIds.length === 1 ? '' : 's'}.`);
+  };
+
+  const handleClearAllArtists = async () => {
+    await clearArtistsAndAlbums();
+    setArtists([]);
+    setAlbums([]);
+    setDailyPicks([]);
+    showToast('Crate cleared — your Spotify login and streaks are intact.');
+  };
+
   const handleDeleteLog = async (logId: string) => {
     await deleteListenLog(logId);
     setListenLogs((prev) => prev.filter((l) => l.id !== logId));
@@ -560,6 +581,8 @@ export default function App() {
             onAddArtist={handleAddArtist}
             onRemoveArtist={handleRemoveArtist}
             onSyncArtist={handleSyncArtist}
+            onClearDemoArtists={handleClearDemoArtists}
+            onClearAllArtists={handleClearAllArtists}
             onGoToSettings={() => setActiveTab('settings')}
           />
         )}
