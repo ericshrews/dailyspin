@@ -1,4 +1,5 @@
 import type { Album, Artist, TrackSummary } from '../types/models';
+import { fetchMusicBrainzGenres } from './enrichmentApi';
 import { deduplicateAlbums, normalizeAlbumTitle } from './recommender';
 import { getValidSpotifyToken } from './spotifyAuth';
 
@@ -217,13 +218,28 @@ export async function fetchSpotifyArtistAlbums(
   const epItems = fetchedSinglesAndEps.filter(isEpRelease);
   const singleItems = fetchedSinglesAndEps.filter((item) => !isEpRelease(item));
 
-  // 3. Fetch real album fan counts via Cloudflare Worker /api/popularity (Deezer public API)
+  // 3. Enrich sub-genres via MusicBrainz if Spotify returned no genres
+  let effectiveGenres = artist.genres;
+  if (
+    effectiveGenres.length === 0 ||
+    (effectiveGenres.length === 1 && effectiveGenres[0].toLowerCase() === 'music')
+  ) {
+    const mbGenres = await fetchMusicBrainzGenres(artist.name);
+    if (mbGenres.length > 0) {
+      effectiveGenres = mbGenres;
+    }
+  }
+
+  // 4. Fetch real album fan counts via Cloudflare Worker /api/popularity (Deezer public API)
   let fansByTitle: Record<string, number> = {};
   try {
     const popRes = await fetch(`/api/popularity?artist=${encodeURIComponent(artist.name)}`);
     if (popRes.ok) {
-      const popJson = (await popRes.json()) as { fansByTitle?: Record<string, number> };
-      fansByTitle = popJson.fansByTitle ?? {};
+      const contentType = popRes.headers.get('content-type') ?? '';
+      if (contentType.includes('application/json')) {
+        const popJson = (await popRes.json()) as { fansByTitle?: Record<string, number> };
+        fansByTitle = popJson.fansByTitle ?? {};
+      }
     }
   } catch {
     // Non-fatal fallback to Spotify search rank
@@ -297,7 +313,7 @@ export async function fetchSpotifyArtistAlbums(
         durationMs: 0,
         imageUrl: raw.images?.[0]?.url,
         spotifyUrl: raw.external_urls?.spotify ?? `https://open.spotify.com/album/${raw.id}`,
-        genres: artist.genres,
+        genres: effectiveGenres,
         popularityScore: derivedScore,
         tracks: [],
         status: 'unheard',

@@ -1,0 +1,63 @@
+export interface LinerNotes {
+  title: string;
+  extract: string;
+  pageUrl?: string | null;
+}
+
+export async function fetchLinerNotes(
+  albumName: string,
+  artistName: string,
+): Promise<LinerNotes | null> {
+  try {
+    const res = await fetch(
+      `/api/liner-notes?album=${encodeURIComponent(albumName)}&artist=${encodeURIComponent(artistName)}`,
+    );
+    if (!res.ok) return null;
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!contentType.includes('application/json')) return null;
+    const data = (await res.json()) as {
+      title?: string;
+      extract?: string | null;
+      pageUrl?: string | null;
+    };
+    if (!data.extract) return null;
+    return {
+      title: data.title ?? albumName,
+      extract: data.extract,
+      pageUrl: data.pageUrl,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAlbumPreviews(
+  albumName: string,
+  artistName: string,
+): Promise<Record<string, string>> {
+  try {
+    const res = await fetch(
+      `/api/previews?album=${encodeURIComponent(albumName)}&artist=${encodeURIComponent(artistName)}`,
+    );
+    if (!res.ok) return {};
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!contentType.includes('application/json')) return {};
+    const data = (await res.json()) as { previewsByTitle?: Record<string, string> };
+    return data.previewsByTitle ?? {};
+  } catch {
+    return {};
+  }
+}
+
+export async function fetchMusicBrainzGenres(artistName: string): Promise<string[]> {
+  try {
+    const res = await fetch(`/api/genres?artist=${encodeURIComponent(artistName)}`);
+    if (!res.ok) return [];
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!contentType.includes('application/json')) return [];
+    const data = (await res.json()) as { genres?: string[] };
+    return Array.isArray(data.genres) ? data.genres : [];
+  } catch {
+    return [];
+  }
+}

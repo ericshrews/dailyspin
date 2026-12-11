@@ -663,17 +663,24 @@ export default function App() {
       );
     }
 
+    const enrichedArtist: Artist =
+      fetchedAlbums[0]?.genres?.length &&
+      (artist.genres.length === 0 ||
+        (artist.genres.length === 1 && artist.genres[0].toLowerCase() === 'music'))
+        ? { ...artist, genres: fetchedAlbums[0].genres }
+        : artist;
+
     // Only persist artist & albums after fetch succeeds (prevents ghost 0-album artists)
-    await putArtist(artist);
-    await replaceArtistAlbums(artist.id, fetchedAlbums);
-    setArtists((prev) => [...prev.filter((a) => a.id !== artist.id), artist]);
+    await putArtist(enrichedArtist);
+    await replaceArtistAlbums(enrichedArtist.id, fetchedAlbums);
+    setArtists((prev) => [...prev.filter((a) => a.id !== enrichedArtist.id), enrichedArtist]);
     setAlbums((prev) => [
-      ...prev.filter((a) => a.artistId !== artist.id),
+      ...prev.filter((a) => a.artistId !== enrichedArtist.id),
       ...fetchedAlbums,
     ]);
 
     showToast(
-      `Added ${artist.name} (${fetchedAlbums.length} ${fetchedAlbums.length === 1 ? 'release' : 'releases'}).`,
+      `Added ${enrichedArtist.name} (${fetchedAlbums.length} ${fetchedAlbums.length === 1 ? 'release' : 'releases'}).`,
     );
   };
 
@@ -684,6 +691,16 @@ export default function App() {
       artist,
       settings.excludeDeluxeLive,
     );
+
+    if (
+      synced[0]?.genres?.length &&
+      (artist.genres.length === 0 ||
+        (artist.genres.length === 1 && artist.genres[0].toLowerCase() === 'music'))
+    ) {
+      const enrichedArtist: Artist = { ...artist, genres: synced[0].genres };
+      await putArtist(enrichedArtist);
+      setArtists((prev) => prev.map((a) => (a.id === enrichedArtist.id ? enrichedArtist : a)));
+    }
 
     // Preserve status & checked tracks by ID OR normalized canonical title
     // (so upgrading Standard -> Deluxe never loses your listened/heard status)

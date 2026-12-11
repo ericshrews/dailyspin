@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -8,6 +9,8 @@ import {
   Disc3,
   ExternalLink,
   FastForward,
+  Pause,
+  Play,
   RefreshCw,
   Snowflake,
   Sparkles,
@@ -22,7 +25,12 @@ import {
   formatTrackDuration,
   parseLocalDateKey,
 } from '../lib/dates';
-import { capitalizeGenre } from '../lib/recommender';
+import {
+  fetchAlbumPreviews,
+  fetchLinerNotes,
+  type LinerNotes,
+} from '../lib/enrichmentApi';
+import { capitalizeGenre, normalizeAlbumTitle } from '../lib/recommender';
 import type { Album, AppSettings, DailyPick, LengthFilter, ListenLog, StreakState } from '../types/models';
 
 interface TodayPageProps {
@@ -68,7 +76,12 @@ export function TodayPage({
 }: TodayPageProps) {
   const [isSpinning, setIsSpinning] = useState(false);
   const [tracksExpanded, setTracksExpanded] = useState(false);
+  const [notesExpanded, setNotesExpanded] = useState(true);
   const [ambientRgb, setAmbientRgb] = useState('217, 119, 6');
+  const [linerNotes, setLinerNotes] = useState<LinerNotes | null>(null);
+  const [previewsByTitle, setPreviewsByTitle] = useState<Record<string, string>>({});
+  const [playingTrackId, setPlayingTrackId] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     if (!album) return;
@@ -80,6 +93,57 @@ export function TodayPage({
       cancelled = true;
     };
   }, [album]);
+
+  // Stop preview audio cleanly when switching albums or unmounting
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+      setPlayingTrackId(null);
+    };
+  }, [album?.id]);
+
+  // Lazy-fetch Wikipedia Liner Notes & Deezer 30-second track previews once revealed
+  useEffect(() => {
+    if (!album || !pick?.revealed) {
+      setLinerNotes(null);
+      setPreviewsByTitle({});
+      return;
+    }
+    let cancelled = false;
+    setLinerNotes(null);
+    setPreviewsByTitle({});
+
+    fetchLinerNotes(album.name, album.artistName).then((notes) => {
+      if (!cancelled) setLinerNotes(notes);
+    });
+    fetchAlbumPreviews(album.name, album.artistName).then((previews) => {
+      if (!cancelled) setPreviewsByTitle(previews);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [album?.id, album?.name, album?.artistName, pick?.revealed]);
+
+  const handleTogglePreview = (trackId: string, previewUrl: string) => {
+    if (playingTrackId === trackId && audioRef.current) {
+      audioRef.current.pause();
+      setPlayingTrackId(null);
+      return;
+    }
+    if (audioRef.current) {
+      audioRef.current.pause();
+    }
+    const audio = new Audio(previewUrl);
+    audio.onended = () => setPlayingTrackId(null);
+    audio.onerror = () => setPlayingTrackId(null);
+    audioRef.current = audio;
+    setPlayingTrackId(trackId);
+    void audio.play().catch(() => setPlayingTrackId(null));
+  };
 
   // 7-day pattern-completion ribbon (Mobbin streak UX pattern)
   const weekStrip = useMemo(() => {
@@ -527,7 +591,43 @@ export function TodayPage({
               )}
             </div>
 
-            {/* Expandable Tracklist with Bookmark Checklist */}
+            {/* Wikipedia Editorial Liner Notes */}
+            {linerNotes && (
+              <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#13121a]/85">
+                <button
+                  type="button"
+                  onClick={() => setNotesExpanded((v) => !v)}
+                  className="flex w-full items-center justify-between px-4 py-3 text-left"
+                >
+                  <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-amber-300/90">
+                    <BookOpen className="h-3.5 w-3.5" />
+                    Liner Notes
+                  </span>
+                  {notesExpanded ? (
+                    <ChevronUp className="h-4 w-4 text-zinc-400" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 text-zinc-400" />
+                  )}
+                </button>
+                {notesExpanded && (
+                  <div className="border-t border-white/[0.06] px-4 py-3">
+                    <p className="text-xs leading-relaxed text-zinc-300">{linerNotes.extract}</p>
+                    {linerNotes.pageUrl && (
+                      <a
+                        href={linerNotes.pageUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-amber-300/80 hover:text-amber-200"
+                      >
+                        Read more on Wikipedia <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Expandable Tracklist with Bookmark Checklist & 30s Previews */}
             <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#13121a]/85">
               <button
                 type="button"
@@ -564,17 +664,20 @@ export function TodayPage({
                   ) : (
                     <>
                       <p className="px-3 pb-2 text-[11px] text-zinc-500">
-                        Tap tracks to bookmark where you paused.
+                        Tap a track to bookmark progress
+                        {Object.keys(previewsByTitle).length > 0 ? ', or ▶ to sample 30s.' : '.'}
                       </p>
                       <ul className="space-y-0.5">
                         {album.tracks.map((track) => {
                           const checked = checkedSet.has(track.id);
+                          const previewUrl = previewsByTitle[normalizeAlbumTitle(track.name)];
+                          const isPlaying = playingTrackId === track.id;
                           return (
-                            <li key={track.id}>
+                            <li key={track.id} className="flex items-center gap-1">
                               <button
                                 type="button"
                                 onClick={() => onToggleTrackCheck(track.id)}
-                                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition ${
+                                className={`flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2 text-left transition ${
                                   checked
                                     ? 'bg-amber-400/10 text-zinc-300'
                                     : 'text-zinc-200 hover:bg-white/[0.04]'
@@ -600,6 +703,24 @@ export function TodayPage({
                                   {formatTrackDuration(track.durationMs)}
                                 </span>
                               </button>
+                              {previewUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleTogglePreview(track.id, previewUrl)}
+                                  aria-label={isPlaying ? `Pause ${track.name}` : `Preview ${track.name}`}
+                                  className={`mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition ${
+                                    isPlaying
+                                      ? 'bg-amber-400 text-zinc-950'
+                                      : 'bg-white/[0.06] text-zinc-300 hover:bg-white/15'
+                                  }`}
+                                >
+                                  {isPlaying ? (
+                                    <Pause className="h-3.5 w-3.5 fill-current" />
+                                  ) : (
+                                    <Play className="h-3.5 w-3.5 translate-x-[1px] fill-current" />
+                                  )}
+                                </button>
+                              )}
                             </li>
                           );
                         })}
