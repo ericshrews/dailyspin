@@ -77,6 +77,7 @@ export function TodayPage({
   const [isSpinning, setIsSpinning] = useState(false);
   const [tracksExpanded, setTracksExpanded] = useState(false);
   const [notesExpanded, setNotesExpanded] = useState(true);
+  const [themesExpanded, setThemesExpanded] = useState(true);
   const [ambientRgb, setAmbientRgb] = useState('217, 119, 6');
   const [linerNotes, setLinerNotes] = useState<LinerNotes | null>(null);
   const [previewsByTitle, setPreviewsByTitle] = useState<Record<string, string>>({});
@@ -622,6 +623,32 @@ export function TodayPage({
                         Read more on Wikipedia <ExternalLink className="h-3 w-3" />
                       </a>
                     )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Themes & Meaning */}
+            {linerNotes?.themes && (
+              <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#13121a]/85">
+                <button
+                  type="button"
+                  onClick={() => setThemesExpanded((v) => !v)}
+                  className="flex w-full items-center justify-between px-4 py-3 text-left"
+                >
+                  <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-violet-300/90">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Themes &amp; Meaning
+                  </span>
+                  {themesExpanded ? (
+                    <ChevronUp className="h-4 w-4 text-zinc-400" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 text-zinc-400" />
+                  )}
+                </button>
+                {themesExpanded && (
+                  <div className="border-t border-white/[0.06] px-4 py-3">
+                    <p className="text-xs leading-relaxed text-zinc-300">{linerNotes.themes}</p>
                   </div>
                 )}
               </div>

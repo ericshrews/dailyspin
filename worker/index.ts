@@ -314,11 +314,14 @@ async function handleLinerNotes(url: URL): Promise<Response> {
 
     // Trim to a crisp 2-3 sentence liner-notes blurb
     const sentences = summary.extract.split(/(?<=[.!?])\s+/).slice(0, 3).join(' ');
+    const resolvedTitle = summary.title ?? preferred.title;
+    const themes = await fetchAlbumThemes(resolvedTitle, sentences);
 
     return jsonResponse(
       {
-        title: summary.title ?? preferred.title,
+        title: resolvedTitle,
         extract: sentences,
+        themes,
         pageUrl: summary.content_urls?.desktop?.page ?? null,
       },
       200,
@@ -326,6 +329,96 @@ async function handleLinerNotes(url: URL): Promise<Response> {
     );
   } catch {
     return jsonResponse({ extract: null });
+  }
+}
+
+function trimToSentences(text: string, maxSentences = 3, maxChars = 440): string {
+  const cleaned = text.replace(/\s+/g, ' ').trim();
+  const parts = cleaned.split(/(?<=[.!?])\s+/);
+  const picked: string[] = [];
+  let length = 0;
+  for (const s of parts) {
+    if (picked.length >= maxSentences) break;
+    if (picked.length > 0 && length + s.length > maxChars) break;
+    picked.push(s);
+    length += s.length + 1;
+  }
+  return picked.join(' ');
+}
+
+async function fetchAlbumThemes(pageTitle: string, introExtract: string): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(pageTitle)}&prop=extracts&explaintext=1&format=json`,
+      { headers: { 'User-Agent': WORKER_USER_AGENT } },
+    );
+    if (!res.ok) return null;
+
+    const json = (await res.json()) as {
+      query?: { pages?: Record<string, { extract?: string }> };
+    };
+    const pages = json.query?.pages;
+    if (!pages) return null;
+    const fullText = Object.values(pages)[0]?.extract;
+    if (!fullText) return null;
+
+    // Parse == Section == and === Subsection === blocks
+    const headerRegex = /^={2,3}\s*([^=\n]+?)\s*={2,3}$/gm;
+    const matches: Array<{ title: string; start: number; bodyStart: number }> = [];
+    let m: RegExpExecArray | null;
+    while ((m = headerRegex.exec(fullText)) !== null) {
+      matches.push({
+        title: m[1].trim(),
+        start: m.index,
+        bodyStart: m.index + m[0].length,
+      });
+    }
+
+    const sections = matches.map((cur, idx) => {
+      const end = idx + 1 < matches.length ? matches[idx + 1].start : fullText.length;
+      const body = fullText.slice(cur.bodyStart, end).trim();
+      return { title: cur.title, body };
+    });
+
+    const firstGoodParagraph = (body: string): string | null => {
+      const paragraphs = body
+        .split(/\n+/)
+        .map((p) => p.trim())
+        .filter((p) => p.length >= 60 && !p.startsWith('='));
+      return paragraphs[0] ?? null;
+    };
+
+    const pickByPattern = (
+      headingPattern: RegExp,
+      requireThematicWords = false,
+    ): string | null => {
+      for (const sec of sections) {
+        if (!headingPattern.test(sec.title)) continue;
+        const para = firstGoodParagraph(sec.body);
+        if (!para) continue;
+        if (
+          requireThematicWords &&
+          !/\b(theme|themes|lyrical|lyrics|concept|explores|deals with|centers on|centres on|about|meaning|story|autobiographical|reflects|inspired by|personal|emotion|emotions)\b/i.test(
+            para,
+          )
+        ) {
+          continue;
+        }
+        const trimmed = trimToSentences(para, 3, 440);
+        if (trimmed && trimmed.toLowerCase() !== introExtract.toLowerCase()) {
+          return trimmed;
+        }
+      }
+      return null;
+    };
+
+    return (
+      pickByPattern(/\b(themes?|lyrics?|lyrical|concept|narrative|storyline|meaning|subject matter)\b/i) ??
+      pickByPattern(/\b(composition|musical style|music and lyrics|style and themes|music)\b/i, true) ??
+      pickByPattern(/\b(background|writing|development)\b/i, true)
+    );
+  } catch {
+    return null;
   }
 }
 

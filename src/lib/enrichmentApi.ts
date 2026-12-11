@@ -1,6 +1,7 @@
 export interface LinerNotes {
   title: string;
   extract: string;
+  themes?: string | null;
   pageUrl?: string | null;
 }
 
@@ -18,12 +19,14 @@ export async function fetchLinerNotes(
     const data = (await res.json()) as {
       title?: string;
       extract?: string | null;
+      themes?: string | null;
       pageUrl?: string | null;
     };
     if (!data.extract) return null;
     return {
       title: data.title ?? albumName,
       extract: data.extract,
+      themes: data.themes ?? null,
       pageUrl: data.pageUrl,
     };
   } catch {
