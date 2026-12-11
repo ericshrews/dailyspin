@@ -182,7 +182,7 @@ export async function fetchCatalogArtistAlbums(
         totalTracks: defaultTrackEstimate,
         durationMs: 0,
         imageUrl: raw.imageUrl,
-        spotifyUrl: `https://open.spotify.com/search/${encodeURIComponent(`${raw.title} ${artist.name}`)}/albums`,
+        spotifyUrl: `https://open.spotify.com/search/${encodeURIComponent(`${raw.title} ${artist.name}`)}`,
         genres: albumGenres.length ? albumGenres : ['music'],
         popularityScore: score,
         tracks: [],

@@ -492,3 +492,32 @@ export async function addTrackToDailySpinGems(
     playlistUrl: `https://open.spotify.com/playlist/${playlistId}`,
   };
 }
+
+/**
+ * Resolves a Deezer-catalog album to its exact Spotify album URL (1 lightweight call, cached in IndexedDB).
+ */
+export async function resolveSpotifyAlbumUrl(
+  clientId: string,
+  albumName: string,
+  artistName: string,
+): Promise<string | null> {
+  try {
+    const cleanTitle = normalizeAlbumTitle(albumName);
+    const q = `album:"${cleanTitle}" artist:"${artistName}"`;
+    const res = await spotifyFetch<{ albums?: { items: SpotifyAlbumRaw[] } }>(
+      clientId,
+      `/search?type=album&limit=3&q=${encodeURIComponent(q)}`,
+    );
+    const items = res.albums?.items ?? [];
+    const exact =
+      items.find(
+        (a) =>
+          normalizeAlbumTitle(a.name) === cleanTitle &&
+          (a.artists ?? []).some((ar) => ar.name.toLowerCase() === artistName.toLowerCase()),
+      ) ?? items[0];
+    if (!exact) return null;
+    return exact.external_urls?.spotify ?? `https://open.spotify.com/album/${exact.id}`;
+  } catch {
+    return null;
+  }
+}

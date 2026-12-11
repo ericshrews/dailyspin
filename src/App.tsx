@@ -20,6 +20,7 @@ import {
   addTrackToDailySpinGems,
   fetchSpotifyAlbumTracks,
   fetchSpotifyArtistAlbums,
+  resolveSpotifyAlbumUrl,
 } from './lib/spotifyApi';
 import {
   disconnectSpotify,
@@ -299,6 +300,33 @@ export default function App() {
         if (!cancelled) setLoadingTracks(false);
       }
     })();
+    return () => {
+      cancelled = true;
+    };
+  }, [todayAlbum, spotifyConnected, settings.spotifyClientId]);
+
+  // Resolve exact Spotify album URL (/album/{id}) for today's pick so "Listen Now" opens
+  // directly to the album page instead of a search screen (1 lightweight call, cached in IndexedDB).
+  useEffect(() => {
+    if (
+      !todayAlbum ||
+      todayAlbum.source === 'demo' ||
+      !spotifyConnected ||
+      todayAlbum.spotifyUrl.includes('/album/')
+    ) {
+      return;
+    }
+    let cancelled = false;
+    resolveSpotifyAlbumUrl(settings.spotifyClientId, todayAlbum.name, todayAlbum.artistName).then(
+      async (exactUrl) => {
+        if (cancelled || !exactUrl) return;
+        const updated: Album = { ...todayAlbum, spotifyUrl: exactUrl };
+        await putAlbum(updated);
+        if (!cancelled) {
+          setAlbums((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+        }
+      },
+    );
     return () => {
       cancelled = true;
     };

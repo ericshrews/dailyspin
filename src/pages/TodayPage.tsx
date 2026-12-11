@@ -518,7 +518,7 @@ export function TodayPage({
 
                   <div className="mt-4 flex gap-2">
                     <a
-                      href={album.spotifyUrl}
+                      href={album.spotifyUrl.replace(/(\/search\/[^/]+)\/albums$/, '$1')}
                       target="_blank"
                       rel="noreferrer"
                       className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/[0.08] py-2.5 text-xs font-semibold text-zinc-100 ring-1 ring-white/10"
@@ -540,7 +540,7 @@ export function TodayPage({
                 <div className="mt-5 space-y-2.5">
                   <div className="grid grid-cols-2 gap-2.5">
                     <a
-                      href={album.spotifyUrl}
+                      href={album.spotifyUrl.replace(/(\/search\/[^/]+)\/albums$/, '$1')}
                       target="_blank"
                       rel="noreferrer"
                       className="flex items-center justify-center gap-2 rounded-2xl bg-[#1DB954] py-3.5 text-sm font-bold text-zinc-950 shadow-lg shadow-emerald-500/15 transition hover:brightness-105 active:scale-[0.98]"
