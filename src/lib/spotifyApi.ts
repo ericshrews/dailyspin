@@ -126,8 +126,24 @@ export async function searchSpotifyArtists(clientId: string, query: string): Pro
   return (data.artists?.items ?? []).map(mapRawArtist);
 }
 
+const IMPORT_CACHE_KEY = 'dailyspin_spotify_import_cache';
+const IMPORT_CACHE_TTL_MS = 10 * 60_000;
+
 export async function fetchUserSpotifyArtists(clientId: string): Promise<Artist[]> {
+  try {
+    const cachedRaw = sessionStorage.getItem(IMPORT_CACHE_KEY);
+    if (cachedRaw) {
+      const cached = JSON.parse(cachedRaw) as { fetchedAt: number; artists: Artist[] };
+      if (Date.now() - cached.fetchedAt < IMPORT_CACHE_TTL_MS && Array.isArray(cached.artists)) {
+        return cached.artists;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+
   const seen = new Map<string, Artist>();
+  let firstError: Error | null = null;
 
   // Paginate top artists with limit=10 (2026 Dev Mode max)
   try {
@@ -142,8 +158,8 @@ export async function fetchUserSpotifyArtists(clientId: string): Promise<Artist[
       }
       if (!top.next || (top.items?.length ?? 0) < 10) break;
     }
-  } catch {
-    // Non-fatal if top artists unavailable
+  } catch (err) {
+    if (err instanceof Error && !firstError) firstError = err;
   }
 
   // Paginate followed artists with limit=10
@@ -169,11 +185,27 @@ export async function fetchUserSpotifyArtists(clientId: string): Promise<Artist[
       after = followed.artists?.cursors?.after ?? undefined;
       if (!after || !followed.artists?.next || items.length < 10) break;
     }
-  } catch {
-    // Non-fatal if followed artists unavailable
+  } catch (err) {
+    if (err instanceof Error && !firstError) firstError = err;
   }
 
-  return Array.from(seen.values());
+  const results = Array.from(seen.values());
+  if (results.length === 0 && firstError) {
+    throw firstError;
+  }
+
+  if (results.length > 0) {
+    try {
+      sessionStorage.setItem(
+        IMPORT_CACHE_KEY,
+        JSON.stringify({ fetchedAt: Date.now(), artists: results }),
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }
+
+  return results;
 }
 
 function isEpRelease(raw: SpotifyAlbumRaw): boolean {
