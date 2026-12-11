@@ -57,6 +57,22 @@ export function ArtistsPage({
   const [busyArtistId, setBusyArtistId] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [artistSort, setArtistSort] = useState<'recent' | 'alpha'>(() =>
+    localStorage.getItem('dailyspin_artist_sort') === 'alpha' ? 'alpha' : 'recent',
+  );
+
+  const handleSetSort = (next: 'recent' | 'alpha') => {
+    setArtistSort(next);
+    localStorage.setItem('dailyspin_artist_sort', next);
+  };
+
+  const sortedArtists = useMemo(() => {
+    const copy = [...artists];
+    if (artistSort === 'alpha') {
+      return copy.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    }
+    return copy.sort((a, b) => b.addedAt.localeCompare(a.addedAt));
+  }, [artists, artistSort]);
 
   // Bulk Paste List state
   const [showPasteBox, setShowPasteBox] = useState(false);
@@ -609,7 +625,31 @@ export function ArtistsPage({
           </div>
 
           {artists.length > 0 && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center rounded-full bg-white/[0.05] p-0.5 text-[11px] ring-1 ring-white/10">
+                <button
+                  type="button"
+                  onClick={() => handleSetSort('recent')}
+                  className={`rounded-full px-2 py-0.5 font-medium transition ${
+                    artistSort === 'recent'
+                      ? 'bg-amber-400 text-zinc-950 font-semibold'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Recent
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSetSort('alpha')}
+                  className={`rounded-full px-2 py-0.5 font-medium transition ${
+                    artistSort === 'alpha'
+                      ? 'bg-amber-400 text-zinc-950 font-semibold'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  A–Z
+                </button>
+              </div>
               {isLiveSpotify && artists.some((a) => a.source === 'demo') && (
                 <button
                   type="button"
@@ -652,12 +692,12 @@ export function ArtistsPage({
           )}
         </div>
 
-        {artists.length === 0 ? (
+        {sortedArtists.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-white/10 p-6 text-center text-sm text-zinc-500">
             No artists in your crate yet. Paste a list or search above to add your first artist.
           </div>
         ) : (
-          artists.map((artist) => {
+          sortedArtists.map((artist) => {
             const artistAlbums = albums.filter((a) => a.artistId === artist.id);
             const heardCount = artistAlbums.filter(
               (a) => a.status === 'listened' || a.status === 'already_heard',
