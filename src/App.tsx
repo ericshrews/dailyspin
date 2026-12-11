@@ -87,10 +87,13 @@ export default function App() {
     const existingTodayPick = loadedPicks.find((p) => p.date === todayKey);
     const albumsById = new Map(loadedAlbums.map((a) => [a.id, a]));
 
-    if (!existingTodayPick && loadedAlbums.length > 0) {
+    const hasValidTodayAlbum =
+      Boolean(existingTodayPick) && albumsById.has(existingTodayPick!.albumId);
+
+    if (!hasValidTodayAlbum && loadedAlbums.length > 0) {
       const picked = pickDailyAlbum({
         albums: loadedAlbums,
-        recentPicks: loadedPicks,
+        recentPicks: loadedPicks.filter((p) => p.date !== todayKey),
         allAlbumsById: albumsById,
         settings: loadedSettings,
       });
@@ -100,12 +103,13 @@ export default function App() {
           albumId: picked.album.id,
           reason: picked.reason,
           revealed: false,
-          rerollsUsed: 0,
-          rerolledIds: [],
-          bonusAlbumIds: [],
+          rerollsUsed: existingTodayPick?.rerollsUsed ?? 0,
+          rerolledIds: existingTodayPick?.rerolledIds ?? [],
+          bonusAlbumIds: existingTodayPick?.bonusAlbumIds ?? [],
+          completedAt: existingTodayPick?.completedAt,
         };
         await putDailyPick(newPick);
-        loadedPicks = [...loadedPicks, newPick];
+        loadedPicks = [...loadedPicks.filter((p) => p.date !== todayKey), newPick];
       }
     }
 
@@ -156,6 +160,37 @@ export default function App() {
     [listenLogs, todayKey],
   );
   const streak = useMemo(() => calculateStreaks(listenLogs, todayKey), [listenLogs, todayKey]);
+
+  // Self-heal: if today's pick is missing or points to a removed/re-synced album
+  // while unheard albums exist in the crate, immediately pick a fresh album.
+  useEffect(() => {
+    if (booting) return;
+    if (todayPick && todayAlbum) return;
+    const hasUnheard = albums.some((a) => a.status === 'unheard');
+    if (!hasUnheard) return;
+
+    const picked = pickDailyAlbum({
+      albums,
+      recentPicks: dailyPicks.filter((p) => p.date !== todayKey),
+      allAlbumsById: albumsById,
+      settings,
+    });
+    if (!picked) return;
+
+    const repaired: DailyPick = {
+      date: todayKey,
+      albumId: picked.album.id,
+      reason: picked.reason,
+      revealed: false,
+      rerollsUsed: todayPick?.rerollsUsed ?? 0,
+      rerolledIds: todayPick?.rerolledIds ?? [],
+      bonusAlbumIds: todayPick?.bonusAlbumIds ?? [],
+      completedAt: todayPick?.completedAt,
+    };
+    void putDailyPick(repaired).then(() => {
+      setDailyPicks((prev) => [...prev.filter((p) => p.date !== todayKey), repaired]);
+    });
+  }, [booting, todayPick, todayAlbum, albums, dailyPicks, albumsById, settings, todayKey]);
 
   // Lazy-load Spotify tracks for today's album if missing
   useEffect(() => {

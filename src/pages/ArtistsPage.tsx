@@ -51,6 +51,7 @@ export function ArtistsPage({
   const [importing, setImporting] = useState(false);
   const [importCandidates, setImportCandidates] = useState<Artist[] | null>(null);
   const [busyArtistId, setBusyArtistId] = useState<string | null>(null);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
 
   // Bulk Paste List state
   const [showPasteBox, setShowPasteBox] = useState(false);
@@ -187,8 +188,11 @@ export function ArtistsPage({
 
   const handleAdd = async (artist: Artist) => {
     setBusyArtistId(artist.id);
+    setSearchError(null);
     try {
       await onAddArtist(artist);
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : `Could not add ${artist.name}.`);
     } finally {
       setBusyArtistId(null);
     }
@@ -196,8 +200,11 @@ export function ArtistsPage({
 
   const handleSync = async (artist: Artist) => {
     setBusyArtistId(artist.id);
+    setSearchError(null);
     try {
       await onSyncArtist(artist);
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : `Could not sync ${artist.name}.`);
     } finally {
       setBusyArtistId(null);
     }
@@ -635,26 +642,50 @@ export function ArtistsPage({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1">
-                    {artist.source === 'spotify' && isLiveSpotify && (
-                      <button
-                        type="button"
-                        onClick={() => handleSync(artist)}
-                        disabled={busy}
-                        title="Sync discography"
-                        className="rounded-xl p-2 text-zinc-400 transition hover:bg-white/[0.06] hover:text-zinc-200"
-                      >
-                        <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
-                      </button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {confirmRemoveId === artist.id ? (
+                      <div className="flex items-center gap-1 rounded-xl border border-red-500/35 bg-red-500/15 px-2 py-1">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRemoveId(null)}
+                          className="rounded-lg px-2 py-1 text-[11px] font-medium text-zinc-300 hover:bg-white/10"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setConfirmRemoveId(null);
+                            await onRemoveArtist(artist.id);
+                          }}
+                          className="rounded-lg bg-red-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-400"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        {artist.source === 'spotify' && isLiveSpotify && (
+                          <button
+                            type="button"
+                            onClick={() => handleSync(artist)}
+                            disabled={busy}
+                            title="Sync discography"
+                            className="rounded-xl p-2 text-zinc-400 transition hover:bg-white/[0.06] hover:text-zinc-200 disabled:opacity-50"
+                          >
+                            <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRemoveId(artist.id)}
+                          title="Remove artist"
+                          className="rounded-xl p-2 text-zinc-500 transition hover:bg-red-500/10 hover:text-red-400"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => onRemoveArtist(artist.id)}
-                      title="Remove artist"
-                      className="rounded-xl p-2 text-zinc-500 transition hover:bg-red-500/10 hover:text-red-400"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
                   </div>
                 </div>
 

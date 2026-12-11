@@ -38,13 +38,28 @@ interface SpotifyAlbumRaw {
   };
 }
 
-async function spotifyFetch<T>(clientId: string, path: string): Promise<T> {
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function spotifyFetch<T>(clientId: string, path: string, attempt = 0): Promise<T> {
   const token = await getValidSpotifyToken(clientId);
   const res = await fetch(`${API_BASE}${path}`, {
     headers: {
       Authorization: `Bearer ${token}`,
     },
   });
+
+  if (res.status === 429) {
+    const retryAfterSec = Number(res.headers.get('Retry-After') || '2');
+    if (attempt < 2 && retryAfterSec <= 5) {
+      await sleep(Math.max(1000, retryAfterSec * 1000));
+      return spotifyFetch<T>(clientId, path, attempt + 1);
+    }
+    throw new Error(
+      `Spotify rate limit reached — please wait ${Math.max(2, retryAfterSec)}s and try again.`,
+    );
+  }
 
   if (res.status === 401) {
     throw new Error('Spotify authorization expired. Please reconnect in Settings.');
@@ -146,30 +161,49 @@ export async function fetchUserSpotifyArtists(clientId: string): Promise<Artist[
   return Array.from(seen.values());
 }
 
+function isEpRelease(raw: SpotifyAlbumRaw): boolean {
+  return raw.total_tracks >= 4 || /\bep\b/i.test(raw.name);
+}
+
 /**
- * Fetches an artist's studio albums (paginated at limit=10 for 2026 Spotify Dev Mode)
- * and derives a popularity + recency score even when `album.popularity` is omitted.
+ * Fetches an artist's studio albums + EPs (paginated at limit=10 for 2026 Spotify Dev Mode).
+ * If an artist has fewer than 4 deduplicated albums/EPs, also includes their singles.
  */
 export async function fetchSpotifyArtistAlbums(
   clientId: string,
   artist: Artist,
-  excludeDeluxeLive = true,
+  excludeNonStudio = true,
 ): Promise<Album[]> {
   const rawArtistId = artist.id.replace(/^sp_/, '');
 
-  // 1. Fetch studio album discography in pages of 10 (Spotify 2026 max limit is 10)
-  const allFetched: SpotifyAlbumRaw[] = [];
-  for (let offset = 0; offset < 40; offset += 10) {
+  // 1. Fetch studio albums (up to 30)
+  const fetchedAlbums: SpotifyAlbumRaw[] = [];
+  for (let offset = 0; offset < 30; offset += 10) {
     const page = await spotifyFetch<{ items: SpotifyAlbumRaw[]; next?: string | null }>(
       clientId,
       `/artists/${rawArtistId}/albums?include_groups=album&limit=10&offset=${offset}`,
     );
     const items = page.items ?? [];
-    allFetched.push(...items);
+    fetchedAlbums.push(...items);
     if (!page.next || items.length < 10) break;
   }
 
-  // 2. Fetch Spotify search-ranked albums for this artist to infer relative popularity
+  // 2. Fetch singles & EPs (Spotify groups EPs under include_groups=single)
+  const fetchedSinglesAndEps: SpotifyAlbumRaw[] = [];
+  for (let offset = 0; offset < 20; offset += 10) {
+    const page = await spotifyFetch<{ items: SpotifyAlbumRaw[]; next?: string | null }>(
+      clientId,
+      `/artists/${rawArtistId}/albums?include_groups=single&limit=10&offset=${offset}`,
+    );
+    const items = page.items ?? [];
+    fetchedSinglesAndEps.push(...items);
+    if (!page.next || items.length < 10) break;
+  }
+
+  const epItems = fetchedSinglesAndEps.filter(isEpRelease);
+  const singleItems = fetchedSinglesAndEps.filter((item) => !isEpRelease(item));
+
+  // 3. Fetch Spotify search-ranked releases for this artist to infer relative popularity
   const rankByNormalizedTitle = new Map<string, number>();
   try {
     const searchRes = await spotifyFetch<{ albums?: { items: SpotifyAlbumRaw[] } }>(
@@ -180,7 +214,6 @@ export async function fetchSpotifyArtistAlbums(
     rankedItems.forEach((item, index) => {
       const norm = normalizeAlbumTitle(item.name);
       if (!rankByNormalizedTitle.has(norm)) {
-        // Top search result -> 95, descending smoothly to ~59
         rankByNormalizedTitle.set(norm, Math.max(55, 95 - index * 4));
       }
     });
@@ -188,54 +221,73 @@ export async function fetchSpotifyArtistAlbums(
     // Fallback to release-date/default scoring if search fails
   }
 
-  const rawAlbums = allFetched.filter((a) => a.total_tracks >= 4);
+  const mapRawList = (rawList: SpotifyAlbumRaw[], isSingleFallback = false): Album[] => {
+    const years = rawList
+      .map((a) => parseInt((a.release_date || '').slice(0, 4), 10))
+      .filter((y) => !Number.isNaN(y));
+    const minYear = years.length ? Math.min(...years) : 2000;
+    const maxYear = years.length ? Math.max(...years) : 2025;
+    const yearSpan = Math.max(1, maxYear - minYear);
 
-  // Compute release-year range for this artist so newer releases get a gentle
-  // accessibility boost when popularity is otherwise unknown or tied.
-  const years = rawAlbums
-    .map((a) => parseInt((a.release_date || '').slice(0, 4), 10))
-    .filter((y) => !Number.isNaN(y));
-  const minYear = years.length ? Math.min(...years) : 2000;
-  const maxYear = years.length ? Math.max(...years) : 2025;
-  const yearSpan = Math.max(1, maxYear - minYear);
+    return rawList.map((raw, idx) => {
+      const normTitle = normalizeAlbumTitle(raw.name);
+      const releaseYear = parseInt((raw.release_date || '').slice(0, 4), 10);
+      const recencyRatio = Number.isNaN(releaseYear)
+        ? 0.5
+        : (releaseYear - minYear) / yearSpan;
+      const recencyBonus = Math.round(recencyRatio * 10);
 
-  const mapped: Album[] = rawAlbums.map((raw, idx) => {
-    const normTitle = normalizeAlbumTitle(raw.name);
-    const releaseYear = parseInt((raw.release_date || '').slice(0, 4), 10);
-    const recencyRatio = Number.isNaN(releaseYear)
-      ? 0.5
-      : (releaseYear - minYear) / yearSpan;
-    const recencyBonus = Math.round(recencyRatio * 10); // +0 to +10 for newer work
+      const defaultBase = isSingleFallback
+        ? Math.max(30, 56 - idx * 2)
+        : Math.max(35, 62 - idx * 2);
 
-    const baseScore =
-      typeof raw.popularity === 'number'
-        ? raw.popularity
-        : rankByNormalizedTitle.get(normTitle) ?? Math.max(35, 62 - idx * 2);
+      const baseScore =
+        typeof raw.popularity === 'number'
+          ? raw.popularity
+          : rankByNormalizedTitle.get(normTitle) ?? defaultBase;
 
-    const derivedScore = Math.min(
-      100,
-      baseScore + (typeof raw.popularity === 'number' ? 0 : recencyBonus),
-    );
+      const derivedScore = Math.min(
+        100,
+        baseScore + (typeof raw.popularity === 'number' ? 0 : recencyBonus),
+      );
 
-    return {
-      id: `sp_${raw.id}`,
-      artistId: artist.id,
-      artistName: artist.name,
-      name: raw.name,
-      releaseDate: raw.release_date,
-      totalTracks: raw.total_tracks,
-      durationMs: 0, // Populated lazily when selected
-      imageUrl: raw.images?.[0]?.url,
-      spotifyUrl: raw.external_urls?.spotify ?? `https://open.spotify.com/album/${raw.id}`,
-      genres: artist.genres,
-      popularityScore: derivedScore,
-      tracks: [],
-      status: 'unheard',
-      source: 'spotify',
-    };
-  });
+      return {
+        id: `sp_${raw.id}`,
+        artistId: artist.id,
+        artistName: artist.name,
+        name: raw.name,
+        releaseDate: raw.release_date,
+        totalTracks: raw.total_tracks,
+        durationMs: 0,
+        imageUrl: raw.images?.[0]?.url,
+        spotifyUrl: raw.external_urls?.spotify ?? `https://open.spotify.com/album/${raw.id}`,
+        genres: artist.genres,
+        popularityScore: derivedScore,
+        tracks: [],
+        status: 'unheard',
+        source: 'spotify',
+      };
+    });
+  };
 
-  return deduplicateAlbums(mapped, excludeDeluxeLive);
+  // Deduplicate Albums + EPs first
+  const albumsAndEps = deduplicateAlbums(
+    mapRawList([...fetchedAlbums, ...epItems], false),
+    excludeNonStudio,
+  );
+
+  // If the artist has fewer than 4 albums/EPs, also include their singles
+  if (albumsAndEps.length < 4 && singleItems.length > 0) {
+    const existingTitles = new Set(albumsAndEps.map((a) => normalizeAlbumTitle(a.name)));
+    const dedupedSingles = deduplicateAlbums(
+      mapRawList(singleItems, true),
+      excludeNonStudio,
+    ).filter((s) => !existingTitles.has(normalizeAlbumTitle(s.name)));
+
+    return [...albumsAndEps, ...dedupedSingles];
+  }
+
+  return albumsAndEps;
 }
 
 export async function fetchSpotifyAlbumTracks(

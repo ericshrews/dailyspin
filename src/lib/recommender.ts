@@ -98,7 +98,7 @@ export function pickDailyAlbum(params: {
 
   const excluded = new Set(excludeAlbumIds);
   const candidates = albums.filter(
-    (a) => a.status === 'unheard' && !excluded.has(a.id) && a.totalTracks >= 4,
+    (a) => a.status === 'unheard' && !excluded.has(a.id) && a.totalTracks >= 1,
   );
 
   if (candidates.length === 0) {
