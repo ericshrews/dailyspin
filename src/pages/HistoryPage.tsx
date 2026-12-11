@@ -24,19 +24,6 @@ interface HistoryPageProps {
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const GENRE_BAR_COLORS = ['#eb6b47', '#6a97ff', '#e8a838', '#5eead4', '#4ade80', '#c084fc'];
 
-function makeStampCode(label: string): string {
-  if (label.toUpperCase() === 'R&B') return 'R&B';
-  const words = label
-    .replace(/[^a-zA-Z0-9\s]/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (words.length >= 2) {
-    return `${words[0][0]}${words[1][0]}`.toUpperCase();
-  }
-  return (words[0] ?? 'LP').slice(0, 3).toUpperCase();
-}
-
 export function HistoryPage({ streak, logs, todayKey, onDeleteLog }: HistoryPageProps) {
   const [subTab, setSubTab] = useState<'calendar' | 'journal'>('calendar');
   const [monthCursor, setMonthCursor] = useState(() => {
@@ -85,7 +72,6 @@ export function HistoryPage({ streak, logs, todayKey, onDeleteLog }: HistoryPage
           genre === 'r&b' ? 'R&B' : genre.replace(/\b\w/g, (c) => c.toUpperCase());
         return {
           genre: label,
-          code: makeStampCode(label),
           count,
           pct: Math.round((count / max) * 100),
           sharePct: Math.max(1, Math.round((count / denom) * 100)),
@@ -369,45 +355,31 @@ export function HistoryPage({ streak, logs, todayKey, onDeleteLog }: HistoryPage
                 ))}
               </div>
 
-              {/* 2-Column Passport Stamps Grid */}
+              {/* 2-Column Genre Passport Cards */}
               <div className="grid grid-cols-2 gap-2.5">
                 {genrePassport.stamps.map((item, idx) => {
                   const color = GENRE_BAR_COLORS[idx % GENRE_BAR_COLORS.length];
                   return (
                     <div
                       key={item.genre}
-                      className="relative overflow-hidden rounded-2xl border border-white/[0.08] p-3.5"
+                      className="relative overflow-hidden rounded-2xl border p-3.5"
                       style={{
-                        background: `radial-gradient(circle at 95% 8%, ${color}24 0%, transparent 62%), #131218`,
+                        borderColor: `${color}45`,
+                        background: `radial-gradient(circle at 92% 10%, ${color}44 0%, transparent 64%), linear-gradient(135deg, ${color}34 0%, ${color}14 52%, #131218 100%)`,
                       }}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div
-                          className="flex h-9 w-9 items-center justify-center rounded-full border border-dashed"
-                          style={{
-                            borderColor: `${color}99`,
-                            backgroundColor: `${color}14`,
-                          }}
-                        >
-                          <span
-                            className="font-meta text-[11px] font-bold tracking-wider"
-                            style={{ color }}
-                          >
-                            {item.code}
-                          </span>
-                        </div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="font-display truncate text-base leading-snug text-[#f5f2eb]">
+                          {item.genre}
+                        </p>
                         <span
-                          className="font-meta text-[11px] font-semibold"
+                          className="font-meta shrink-0 text-xs font-semibold"
                           style={{ color }}
                         >
                           {item.sharePct}%
                         </span>
                       </div>
-
-                      <p className="font-display mt-3 truncate text-[15px] leading-snug text-[#f5f2eb]">
-                        {item.genre}
-                      </p>
-                      <p className="font-meta mt-0.5 text-[11px] text-[#7c766e]">
+                      <p className="font-meta mt-1.5 text-xs text-[#c7c0b6]">
                         {item.count} {item.count === 1 ? 'spin' : 'spins'}
                       </p>
                     </div>
