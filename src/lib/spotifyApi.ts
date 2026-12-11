@@ -42,7 +42,20 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// Gentle client-side pacing (250ms between Spotify calls) to stay well under
+// Spotify 2026 Development Mode burst rate limits.
+let lastRequestAt = 0;
+async function paceRequest(): Promise<void> {
+  const now = Date.now();
+  const elapsed = now - lastRequestAt;
+  if (elapsed < 250) {
+    await sleep(250 - elapsed);
+  }
+  lastRequestAt = Date.now();
+}
+
 async function spotifyFetch<T>(clientId: string, path: string, attempt = 0): Promise<T> {
+  await paceRequest();
   const token = await getValidSpotifyToken(clientId);
   const res = await fetch(`${API_BASE}${path}`, {
     headers: {
@@ -52,12 +65,13 @@ async function spotifyFetch<T>(clientId: string, path: string, attempt = 0): Pro
 
   if (res.status === 429) {
     const retryAfterSec = Number(res.headers.get('Retry-After') || '2');
-    if (attempt < 2 && retryAfterSec <= 5) {
-      await sleep(Math.max(1000, retryAfterSec * 1000));
+    if (attempt < 3 && retryAfterSec <= 10) {
+      const waitMs = Math.max(1500, (retryAfterSec + 1) * 1000);
+      await sleep(waitMs);
       return spotifyFetch<T>(clientId, path, attempt + 1);
     }
     throw new Error(
-      `Spotify rate limit reached — please wait ${Math.max(2, retryAfterSec)}s and try again.`,
+      `Spotify rate limit reached — please wait ${Math.max(3, retryAfterSec)}s and try again.`,
     );
   }
 
@@ -176,9 +190,9 @@ export async function fetchSpotifyArtistAlbums(
 ): Promise<Album[]> {
   const rawArtistId = artist.id.replace(/^sp_/, '');
 
-  // 1. Fetch studio albums (up to 30)
+  // 1. Fetch studio albums (up to 20 — keeps API calls lean under Dev Mode limits)
   const fetchedAlbums: SpotifyAlbumRaw[] = [];
-  for (let offset = 0; offset < 30; offset += 10) {
+  for (let offset = 0; offset < 20; offset += 10) {
     const page = await spotifyFetch<{ items: SpotifyAlbumRaw[]; next?: string | null }>(
       clientId,
       `/artists/${rawArtistId}/albums?include_groups=album&limit=10&offset=${offset}`,
@@ -188,16 +202,16 @@ export async function fetchSpotifyArtistAlbums(
     if (!page.next || items.length < 10) break;
   }
 
-  // 2. Fetch singles & EPs (Spotify groups EPs under include_groups=single)
-  const fetchedSinglesAndEps: SpotifyAlbumRaw[] = [];
-  for (let offset = 0; offset < 20; offset += 10) {
-    const page = await spotifyFetch<{ items: SpotifyAlbumRaw[]; next?: string | null }>(
+  // 2. Fetch latest 10 singles & EPs in a single request
+  let fetchedSinglesAndEps: SpotifyAlbumRaw[] = [];
+  try {
+    const singlePage = await spotifyFetch<{ items: SpotifyAlbumRaw[] }>(
       clientId,
-      `/artists/${rawArtistId}/albums?include_groups=single&limit=10&offset=${offset}`,
+      `/artists/${rawArtistId}/albums?include_groups=single&limit=10&offset=0`,
     );
-    const items = page.items ?? [];
-    fetchedSinglesAndEps.push(...items);
-    if (!page.next || items.length < 10) break;
+    fetchedSinglesAndEps = singlePage.items ?? [];
+  } catch {
+    // Non-fatal if singles/EPs fetch fails; keep studio albums
   }
 
   const epItems = fetchedSinglesAndEps.filter(isEpRelease);
