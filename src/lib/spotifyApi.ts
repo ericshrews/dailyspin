@@ -493,8 +493,15 @@ export async function addTrackToDailySpinGems(
   };
 }
 
+function stripEpSuffix(title: string): string {
+  return normalizeAlbumTitle(title)
+    .replace(/\s*(\(|\[|-)?\s*\bep\b\s*(\)|\])?\s*$/i, '')
+    .trim();
+}
+
 /**
- * Resolves a Deezer-catalog album to its exact Spotify album URL (1 lightweight call, cached in IndexedDB).
+ * Resolves a Deezer-catalog album, EP, or single to its exact Spotify /album/{id} URL
+ * (1–2 lightweight calls on demand, cached in IndexedDB).
  */
 export async function resolveSpotifyAlbumUrl(
   clientId: string,
@@ -502,19 +509,43 @@ export async function resolveSpotifyAlbumUrl(
   artistName: string,
 ): Promise<string | null> {
   try {
-    const cleanTitle = normalizeAlbumTitle(albumName);
-    const q = `album:"${cleanTitle}" artist:"${artistName}"`;
-    const res = await spotifyFetch<{ albums?: { items: SpotifyAlbumRaw[] } }>(
-      clientId,
-      `/search?type=album&limit=3&q=${encodeURIComponent(q)}`,
-    );
-    const items = res.albums?.items ?? [];
-    const exact =
+    const cleanTitle = stripEpSuffix(albumName) || normalizeAlbumTitle(albumName);
+    const artistLower = artistName.toLowerCase();
+
+    const pickMatch = (items: SpotifyAlbumRaw[]): SpotifyAlbumRaw | undefined =>
       items.find(
         (a) =>
-          normalizeAlbumTitle(a.name) === cleanTitle &&
-          (a.artists ?? []).some((ar) => ar.name.toLowerCase() === artistName.toLowerCase()),
-      ) ?? items[0];
+          stripEpSuffix(a.name) === cleanTitle &&
+          (a.artists ?? []).some((ar) => ar.name.toLowerCase() === artistLower),
+      ) ??
+      items.find(
+        (a) =>
+          (stripEpSuffix(a.name).includes(cleanTitle) ||
+            cleanTitle.includes(stripEpSuffix(a.name))) &&
+          (a.artists ?? []).some((ar) => ar.name.toLowerCase() === artistLower),
+      ) ??
+      items.find((a) =>
+        (a.artists ?? []).some((ar) => ar.name.toLowerCase() === artistLower),
+      );
+
+    // 1. Strict fielded search (fast & exact for most albums and EPs)
+    const strictQuery = `album:"${cleanTitle}" artist:"${artistName}"`;
+    const strictRes = await spotifyFetch<{ albums?: { items: SpotifyAlbumRaw[] } }>(
+      clientId,
+      `/search?type=album&limit=5&q=${encodeURIComponent(strictQuery)}`,
+    );
+    let exact = pickMatch(strictRes.albums?.items ?? []);
+
+    // 2. Broader fallback for EPs/singles whose title punctuation differs on Spotify
+    if (!exact) {
+      const broadQuery = `${cleanTitle} ${artistName}`;
+      const broadRes = await spotifyFetch<{ albums?: { items: SpotifyAlbumRaw[] } }>(
+        clientId,
+        `/search?type=album&limit=5&q=${encodeURIComponent(broadQuery)}`,
+      );
+      exact = pickMatch(broadRes.albums?.items ?? []);
+    }
+
     if (!exact) return null;
     return exact.external_urls?.spotify ?? `https://open.spotify.com/album/${exact.id}`;
   } catch {
