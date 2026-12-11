@@ -140,6 +140,19 @@ export async function putAlbums(albums: Album[]): Promise<void> {
   await tx.done;
 }
 
+export async function replaceArtistAlbums(artistId: string, albums: Album[]): Promise<void> {
+  const db = await getDb();
+  const tx = db.transaction('albums', 'readwrite');
+  const existingKeys = await tx.store.index('by-artist').getAllKeys(artistId);
+  for (const key of existingKeys) {
+    await tx.store.delete(key);
+  }
+  for (const album of albums) {
+    await tx.store.put(album);
+  }
+  await tx.done;
+}
+
 export async function putAlbum(album: Album): Promise<void> {
   const db = await getDb();
   await db.put('albums', album);

@@ -4,7 +4,7 @@ import { CompleteListenModal } from './components/CompleteListenModal';
 import { TopBar } from './components/TopBar';
 import { getDemoCatalog, getStarterDemoData } from './data/demoCatalog';
 import { toLocalDateKey } from './lib/dates';
-import { pickDailyAlbum } from './lib/recommender';
+import { normalizeAlbumTitle, pickDailyAlbum } from './lib/recommender';
 import { fetchSpotifyAlbumTracks, fetchSpotifyArtistAlbums } from './lib/spotifyApi';
 import {
   disconnectSpotify,
@@ -24,6 +24,7 @@ import {
   putArtist,
   putDailyPick,
   putListenLog,
+  replaceArtistAlbums,
   restoreBackup,
   saveSettings,
   serializeBackup,
@@ -54,8 +55,26 @@ export default function App() {
   const [showLogModal, setShowLogModal] = useState(false);
   const [loadingTracks, setLoadingTracks] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [todayKey, setTodayKey] = useState<string>(() => toLocalDateKey());
 
-  const todayKey = toLocalDateKey();
+  // Keep todayKey accurate when the mobile PWA stays open overnight or resumes from background
+  useEffect(() => {
+    const syncDate = () => {
+      const current = toLocalDateKey();
+      setTodayKey((prev) => (prev === current ? prev : current));
+    };
+    const intervalId = window.setInterval(syncDate, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncDate();
+    };
+    window.addEventListener('focus', syncDate);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', syncDate);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -64,9 +83,9 @@ export default function App() {
     }, 3200);
   }, []);
 
-  const hydrateFromDb = useCallback(async () => {
+  const hydrateFromDb = useCallback(async (dateKey: string = toLocalDateKey()) => {
     const state = await loadAllState();
-    let loadedSettings = state.settings;
+    const loadedSettings = state.settings;
     let loadedArtists = state.artists;
     let loadedAlbums = state.albums;
     let loadedPicks = state.dailyPicks;
@@ -85,7 +104,7 @@ export default function App() {
     }
 
     // Ensure a daily pick exists for today if we have unheard albums
-    const existingTodayPick = loadedPicks.find((p) => p.date === todayKey);
+    const existingTodayPick = loadedPicks.find((p) => p.date === dateKey);
     const albumsById = new Map(loadedAlbums.map((a) => [a.id, a]));
 
     const hasValidTodayAlbum =
@@ -94,13 +113,13 @@ export default function App() {
     if (!hasValidTodayAlbum && loadedAlbums.length > 0) {
       const picked = pickDailyAlbum({
         albums: loadedAlbums,
-        recentPicks: loadedPicks.filter((p) => p.date !== todayKey),
+        recentPicks: loadedPicks.filter((p) => p.date !== dateKey),
         allAlbumsById: albumsById,
         settings: loadedSettings,
       });
       if (picked) {
         const newPick: DailyPick = {
-          date: todayKey,
+          date: dateKey,
           albumId: picked.album.id,
           reason: picked.reason,
           revealed: false,
@@ -110,7 +129,7 @@ export default function App() {
           completedAt: existingTodayPick?.completedAt,
         };
         await putDailyPick(newPick);
-        loadedPicks = [...loadedPicks.filter((p) => p.date !== todayKey), newPick];
+        loadedPicks = [...loadedPicks.filter((p) => p.date !== dateKey), newPick];
       }
     }
 
@@ -119,7 +138,7 @@ export default function App() {
     setAlbums(loadedAlbums);
     setDailyPicks(loadedPicks);
     setListenLogs(loadedLogs);
-  }, [todayKey]);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -135,7 +154,7 @@ export default function App() {
           setActiveTab('artists');
         }
       }
-      await hydrateFromDb();
+      await hydrateFromDb(toLocalDateKey());
       if (active) setBooting(false);
     })();
     return () => {
@@ -400,7 +419,6 @@ export default function App() {
   };
 
   const handleAddArtist = async (artist: Artist) => {
-    await putArtist(artist);
     let fetchedAlbums: Album[] = [];
 
     if (artist.source === 'demo') {
@@ -414,27 +432,17 @@ export default function App() {
       );
     }
 
-    await putAlbums(fetchedAlbums);
+    // Only persist artist & albums after fetch succeeds (prevents ghost 0-album artists)
+    await putArtist(artist);
+    await replaceArtistAlbums(artist.id, fetchedAlbums);
     setArtists((prev) => [...prev.filter((a) => a.id !== artist.id), artist]);
+    setAlbums((prev) => [
+      ...prev.filter((a) => a.artistId !== artist.id),
+      ...fetchedAlbums,
+    ]);
 
-    let updatedAlbumPool: Album[] = [];
-    setAlbums((prev) => {
-      updatedAlbumPool = [
-        ...prev.filter((a) => a.artistId !== artist.id),
-        ...fetchedAlbums,
-      ];
-      return updatedAlbumPool;
-    });
-
-    if (!todayPick && fetchedAlbums.length > 0) {
-      await ensureTodayPickFromPool(
-        updatedAlbumPool.length > 0 ? updatedAlbumPool : fetchedAlbums,
-        dailyPicks,
-        { revealed: false },
-      );
-    }
     showToast(
-      `Added ${artist.name} (${fetchedAlbums.length} studio ${fetchedAlbums.length === 1 ? 'album' : 'albums'}).`,
+      `Added ${artist.name} (${fetchedAlbums.length} ${fetchedAlbums.length === 1 ? 'release' : 'releases'}).`,
     );
   };
 
@@ -445,26 +453,42 @@ export default function App() {
       artist,
       settings.excludeDeluxeLive,
     );
-    // Preserve status & checked tracks of existing albums
+
+    // Preserve status & checked tracks by ID OR normalized canonical title
+    // (so upgrading Standard -> Deluxe never loses your listened/heard status)
+    const existingForArtist = albums.filter((a) => a.artistId === artist.id);
+    const existingByNormTitle = new Map<string, Album>();
+    for (const old of existingForArtist) {
+      const norm = normalizeAlbumTitle(old.name);
+      const prev = existingByNormTitle.get(norm);
+      if (!prev || prev.status === 'unheard') {
+        existingByNormTitle.set(norm, old);
+      }
+    }
+
     const merged = synced.map((alb) => {
-      const existing = albumsById.get(alb.id);
+      const existing =
+        albumsById.get(alb.id) ?? existingByNormTitle.get(normalizeAlbumTitle(alb.name));
       return existing
-        ? { ...alb, status: existing.status, checkedTrackIds: existing.checkedTrackIds, tracks: existing.tracks.length ? existing.tracks : alb.tracks }
+        ? {
+            ...alb,
+            status: existing.status,
+            checkedTrackIds: existing.checkedTrackIds,
+            tracks: existing.id === alb.id && existing.tracks.length ? existing.tracks : alb.tracks,
+          }
         : alb;
     });
-    await putAlbums(merged);
+
+    await replaceArtistAlbums(artist.id, merged);
     setAlbums((prev) => [...prev.filter((a) => a.artistId !== artist.id), ...merged]);
-    showToast(`Synced ${merged.length} albums for ${artist.name}.`);
+    showToast(`Synced ${merged.length} ${merged.length === 1 ? 'release' : 'releases'} for ${artist.name}.`);
   };
 
   const handleRemoveArtist = async (artistId: string) => {
     await deleteArtistAndAlbums(artistId);
+    const remainingAlbums = albums.filter((a) => a.artistId !== artistId);
     setArtists((prev) => prev.filter((a) => a.id !== artistId));
-    let remainingAlbums: Album[] = [];
-    setAlbums((prev) => {
-      remainingAlbums = prev.filter((a) => a.artistId !== artistId);
-      return remainingAlbums;
-    });
+    setAlbums((prev) => prev.filter((a) => a.artistId !== artistId));
 
     if (todayPick && todayAlbum?.artistId === artistId) {
       await ensureTodayPickFromPool(remainingAlbums, dailyPicks, { revealed: true });
@@ -493,8 +517,19 @@ export default function App() {
   };
 
   const handleDeleteLog = async (logId: string) => {
+    const target = listenLogs.find((l) => l.id === logId);
     await deleteListenLog(logId);
-    setListenLogs((prev) => prev.filter((l) => l.id !== logId));
+    const nextLogs = listenLogs.filter((l) => l.id !== logId);
+    setListenLogs(nextLogs);
+
+    if (target && target.date === todayKey && todayPick) {
+      const stillHasTodayLog = nextLogs.some((l) => l.date === todayKey);
+      if (!stillHasTodayLog && todayPick.completedAt) {
+        const updatedPick: DailyPick = { ...todayPick, completedAt: undefined };
+        await putDailyPick(updatedPick);
+        setDailyPicks((prev) => prev.map((p) => (p.date === todayKey ? updatedPick : p)));
+      }
+    }
     showToast('Journal entry deleted.');
   };
 

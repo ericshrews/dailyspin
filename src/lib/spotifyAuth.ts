@@ -151,12 +151,18 @@ export function disconnectSpotify(): void {
   localStorage.removeItem(STORAGE_KEYS.codeVerifier);
 }
 
+let refreshInFlight: Promise<string> | null = null;
+
 export async function getValidSpotifyToken(clientId: string): Promise<string> {
   const accessToken = localStorage.getItem(STORAGE_KEYS.accessToken);
   const expiresAt = Number(localStorage.getItem(STORAGE_KEYS.expiresAt) || '0');
 
   if (accessToken && Date.now() < expiresAt) {
     return accessToken;
+  }
+
+  if (refreshInFlight) {
+    return refreshInFlight;
   }
 
   const refreshToken = localStorage.getItem(STORAGE_KEYS.refreshToken);
@@ -167,34 +173,42 @@ export async function getValidSpotifyToken(clientId: string): Promise<string> {
     throw new Error('Spotify session expired. Please reconnect in Settings.');
   }
 
-  const body = new URLSearchParams({
-    client_id: effectiveClientId,
-    grant_type: 'refresh_token',
-    refresh_token: refreshToken,
-  });
+  refreshInFlight = (async () => {
+    try {
+      const body = new URLSearchParams({
+        client_id: effectiveClientId,
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+      });
 
-  const res = await fetch(TOKEN_ENDPOINT, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body,
-  });
+      const res = await fetch(TOKEN_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body,
+      });
 
-  if (!res.ok) {
-    disconnectSpotify();
-    throw new Error('Spotify token refresh failed (session expired). Please reconnect in Settings.');
-  }
+      if (!res.ok) {
+        disconnectSpotify();
+        throw new Error('Spotify token refresh failed (session expired). Please reconnect in Settings.');
+      }
 
-  const data = (await res.json()) as {
-    access_token: string;
-    refresh_token?: string;
-    expires_in: number;
-  };
+      const data = (await res.json()) as {
+        access_token: string;
+        refresh_token?: string;
+        expires_in: number;
+      };
 
-  saveTokens({
-    accessToken: data.access_token,
-    refreshToken: data.refresh_token ?? refreshToken,
-    expiresAt: Date.now() + data.expires_in * 1000 - 60_000,
-  });
+      saveTokens({
+        accessToken: data.access_token,
+        refreshToken: data.refresh_token ?? refreshToken,
+        expiresAt: Date.now() + data.expires_in * 1000 - 60_000,
+      });
 
-  return data.access_token;
+      return data.access_token;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+
+  return refreshInFlight;
 }
