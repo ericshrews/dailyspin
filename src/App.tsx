@@ -379,16 +379,23 @@ export default function App() {
     }
 
     await putAlbums(fetchedAlbums);
-    const nextArtists = [...artists.filter((a) => a.id !== artist.id), artist];
-    const nextAlbums = [
-      ...albums.filter((a) => a.artistId !== artist.id),
-      ...fetchedAlbums,
-    ];
-    setArtists(nextArtists);
-    setAlbums(nextAlbums);
+    setArtists((prev) => [...prev.filter((a) => a.id !== artist.id), artist]);
+
+    let updatedAlbumPool: Album[] = [];
+    setAlbums((prev) => {
+      updatedAlbumPool = [
+        ...prev.filter((a) => a.artistId !== artist.id),
+        ...fetchedAlbums,
+      ];
+      return updatedAlbumPool;
+    });
 
     if (!todayPick && fetchedAlbums.length > 0) {
-      await ensureTodayPickFromPool(nextAlbums, dailyPicks, { revealed: false });
+      await ensureTodayPickFromPool(
+        updatedAlbumPool.length > 0 ? updatedAlbumPool : fetchedAlbums,
+        dailyPicks,
+        { revealed: false },
+      );
     }
     showToast(
       `Added ${artist.name} (${fetchedAlbums.length} studio ${fetchedAlbums.length === 1 ? 'album' : 'albums'}).`,
@@ -416,13 +423,15 @@ export default function App() {
 
   const handleRemoveArtist = async (artistId: string) => {
     await deleteArtistAndAlbums(artistId);
-    const nextArtists = artists.filter((a) => a.id !== artistId);
-    const nextAlbums = albums.filter((a) => a.artistId !== artistId);
-    setArtists(nextArtists);
-    setAlbums(nextAlbums);
+    setArtists((prev) => prev.filter((a) => a.id !== artistId));
+    let remainingAlbums: Album[] = [];
+    setAlbums((prev) => {
+      remainingAlbums = prev.filter((a) => a.artistId !== artistId);
+      return remainingAlbums;
+    });
 
     if (todayPick && todayAlbum?.artistId === artistId) {
-      await ensureTodayPickFromPool(nextAlbums, dailyPicks, { revealed: true });
+      await ensureTodayPickFromPool(remainingAlbums, dailyPicks, { revealed: true });
     }
     showToast('Artist removed from crate.');
   };
