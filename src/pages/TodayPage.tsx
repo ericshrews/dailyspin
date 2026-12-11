@@ -3,9 +3,6 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Clock,
   Disc3,
   ExternalLink,
   FastForward,
@@ -16,12 +13,11 @@ import {
   Sparkles,
   Star,
 } from 'lucide-react';
-import { extractAmbientColor } from '../lib/colorExtractor';
+import { extractAlbumPalette, type AlbumPalette } from '../lib/colorExtractor';
 import {
   addDays,
   extractYear,
   formatDurationMs,
-  formatReadableDate,
   formatTrackDuration,
   parseLocalDateKey,
 } from '../lib/dates';
@@ -31,7 +27,14 @@ import {
   type LinerNotes,
 } from '../lib/enrichmentApi';
 import { capitalizeGenre, normalizeAlbumTitle } from '../lib/recommender';
-import type { Album, AppSettings, DailyPick, LengthFilter, ListenLog, StreakState } from '../types/models';
+import type {
+  Album,
+  AppSettings,
+  DailyPick,
+  LengthFilter,
+  ListenLog,
+  StreakState,
+} from '../types/models';
 
 interface TodayPageProps {
   todayKey: string;
@@ -52,7 +55,14 @@ interface TodayPageProps {
   onChangeLengthFilter: (filter: LengthFilter) => void;
   onResumeVacation: () => void;
   onGoToArtists: () => void;
+  onOpenStreaks: () => void;
 }
+
+const DEFAULT_PALETTE: AlbumPalette = {
+  primary: '235, 107, 71',
+  secondary: '232, 168, 56',
+  accentHex: '#eb6b47',
+};
 
 export function TodayPage({
   todayKey,
@@ -73,12 +83,11 @@ export function TodayPage({
   onChangeLengthFilter,
   onResumeVacation,
   onGoToArtists,
+  onOpenStreaks,
 }: TodayPageProps) {
   const [isSpinning, setIsSpinning] = useState(false);
-  const [tracksExpanded, setTracksExpanded] = useState(false);
-  const [notesExpanded, setNotesExpanded] = useState(true);
-  const [themesExpanded, setThemesExpanded] = useState(true);
-  const [ambientRgb, setAmbientRgb] = useState('217, 119, 6');
+  const [subTab, setSubTab] = useState<'tracklist' | 'notes'>('tracklist');
+  const [palette, setPalette] = useState<AlbumPalette>(DEFAULT_PALETTE);
   const [linerNotes, setLinerNotes] = useState<LinerNotes | null>(null);
   const [previewsByTitle, setPreviewsByTitle] = useState<Record<string, string>>({});
   const [playingTrackId, setPlayingTrackId] = useState<string | null>(null);
@@ -87,16 +96,17 @@ export function TodayPage({
   useEffect(() => {
     if (!album) return;
     let cancelled = false;
-    extractAmbientColor(album.imageUrl, album.accentColor ?? '217, 119, 6').then((rgb) => {
-      if (!cancelled) setAmbientRgb(rgb);
+    extractAlbumPalette(album.imageUrl, album.accentColor ?? '235, 107, 71').then((res) => {
+      if (!cancelled) setPalette(res);
     });
     return () => {
       cancelled = true;
     };
   }, [album]);
 
-  // Stop preview audio cleanly when switching albums or unmounting
+  // Reset sub-tab to Tracklist and stop preview audio cleanly when switching albums or unmounting
   useEffect(() => {
+    setSubTab('tracklist');
     return () => {
       if (audioRef.current) {
         audioRef.current.pause();
@@ -146,7 +156,7 @@ export function TodayPage({
     void audio.play().catch(() => setPlayingTrackId(null));
   };
 
-  // 7-day pattern-completion ribbon (Mobbin streak UX pattern)
+  // 7-day pattern-completion rhythm strip
   const weekStrip = useMemo(() => {
     const listenedSet = new Set(streak.listenedDates);
     const frozenSet = new Set(streak.frozenDates);
@@ -171,23 +181,23 @@ export function TodayPage({
     window.setTimeout(() => {
       setIsSpinning(false);
       onReveal();
-    }, 760);
+    }, 680);
   };
 
   if (artistCount === 0) {
     return (
-      <div className="mx-auto flex max-w-md flex-col items-center px-5 pt-16 text-center">
-        <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-full bg-white/[0.04] ring-1 ring-white/10">
-          <Disc3 className="h-10 w-10 text-amber-400" />
+      <div className="mx-auto flex max-w-md flex-col items-center px-6 pt-20 text-center">
+        <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.03]">
+          <Disc3 className="h-9 w-9 text-[#eb6b47]" />
         </div>
-        <h1 className="font-display text-3xl italic text-zinc-100">Build your crate</h1>
-        <p className="mt-2 max-w-xs text-sm text-zinc-400">
+        <h1 className="font-display text-3xl italic text-[#f5f2eb]">Build your crate</h1>
+        <p className="mt-2 max-w-xs text-sm text-[#7c766e]">
           Add artists you want to explore and DailySpin will press a fresh album onto your turntable every day.
         </p>
         <button
           type="button"
           onClick={onGoToArtists}
-          className="mt-6 rounded-2xl bg-gradient-to-r from-amber-300 to-orange-500 px-6 py-3 text-sm font-semibold text-zinc-950 shadow-lg shadow-amber-500/20"
+          className="mt-7 rounded-full bg-[#f5f2eb] px-7 py-3 text-sm font-semibold text-[#09080c] transition hover:bg-white active:scale-[0.98]"
         >
           Add Artists
         </button>
@@ -197,18 +207,18 @@ export function TodayPage({
 
   if (!pick || !album) {
     return (
-      <div className="mx-auto flex max-w-md flex-col items-center px-5 pt-16 text-center">
-        <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-full bg-emerald-500/10 ring-1 ring-emerald-500/30">
-          <CheckCircle2 className="h-10 w-10 text-emerald-400" />
+      <div className="mx-auto flex max-w-md flex-col items-center px-6 pt-20 text-center">
+        <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-full border border-[#4ade80]/30 bg-[#4ade80]/10">
+          <CheckCircle2 className="h-9 w-9 text-[#4ade80]" />
         </div>
-        <h1 className="font-display text-3xl italic text-zinc-100">You cleared the crate!</h1>
-        <p className="mt-2 max-w-xs text-sm text-zinc-400">
+        <h1 className="font-display text-3xl italic text-[#f5f2eb]">You cleared the crate!</h1>
+        <p className="mt-2 max-w-xs text-sm text-[#7c766e]">
           You&apos;ve listened to or skipped every studio album from your current roster. Add more artists to keep discovering.
         </p>
         <button
           type="button"
           onClick={onGoToArtists}
-          className="mt-6 rounded-2xl bg-white/10 px-6 py-3 text-sm font-semibold text-zinc-100 ring-1 ring-white/15"
+          className="mt-7 rounded-full border border-white/[0.14] bg-white/[0.05] px-7 py-3 text-sm font-semibold text-[#f5f2eb] transition hover:bg-white/[0.10]"
         >
           Add More Artists
         </button>
@@ -221,190 +231,188 @@ export function TodayPage({
   const checkedSet = new Set(album.checkedTrackIds ?? []);
   const primaryGenre = album.genres[0] ? capitalizeGenre(album.genres[0]) : 'Studio Album';
   const catalogCode = `DS-${todayKey.slice(5).replace('-', '')}`;
+  const isShortOnly = settings.lengthFilter === 'short';
+  const hasNotes = Boolean(linerNotes?.extract || linerNotes?.themes);
+  const safeSpotifyUrl = album.spotifyUrl.replace(/(\/search\/[^/]+)\/albums$/, '$1');
+
+  const toggleShortFilter = () => {
+    onChangeLengthFilter(isShortOnly ? 'any' : 'short');
+  };
+
+  const weekStripSection = (
+    <section className="mt-8 border-t border-white/[0.08] pt-5">
+      <div className="mb-3 flex items-center justify-between">
+        <div>
+          <p className="font-meta text-[11px] font-medium uppercase tracking-[0.14em] text-[#7c766e]">
+            7-Day Rhythm
+          </p>
+          <p className="mt-0.5 text-xs text-[#c7c0b6]">
+            {streak.listenedToday
+              ? `${streak.currentStreak}-day ritual intact`
+              : streak.atRiskToday
+                ? `Spin today to keep ${streak.currentStreak}-day streak`
+                : 'Start your listening streak'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenStreaks}
+          className="text-xs font-medium text-[#e8a838] transition hover:opacity-80"
+        >
+          Journal →
+        </button>
+      </div>
+      <div className="grid grid-cols-7 gap-1.5">
+        {weekStrip.map((day) => (
+          <div key={day.dateKey} className="flex flex-col items-center gap-1.5">
+            <span
+              className={`flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-semibold transition ${
+                day.listened
+                  ? 'bg-[#eb6b47] text-[#fcfbf7]'
+                  : day.frozen
+                    ? 'border border-[#5eead4]/35 bg-[#5eead4]/15 text-[#5eead4]'
+                    : day.paused
+                      ? 'border border-[#818cf8]/35 bg-[#818cf8]/20 text-[#c7d2fe]'
+                      : day.isToday
+                        ? 'border border-[#eb6b47] bg-white/[0.05] text-[#f5f2eb]'
+                        : 'bg-white/[0.04] text-[#7c766e]'
+              }`}
+            >
+              {day.listened ? (
+                <Check className="h-3.5 w-3.5 stroke-[2.8]" />
+              ) : day.frozen ? (
+                <Snowflake className="h-3 w-3" />
+              ) : day.paused ? (
+                <span className="font-meta text-[9px] font-bold">II</span>
+              ) : (
+                <span className="h-1.5 w-1.5 rounded-full bg-current opacity-55" />
+              )}
+            </span>
+            <span
+              className={`font-meta text-[11px] ${
+                day.isToday ? 'font-semibold text-[#f5f2eb]' : 'text-[#7c766e]'
+              }`}
+            >
+              {day.dayLetter}
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
 
   return (
-    <div className="analog-grain relative mx-auto max-w-md px-4 pt-3">
-      {/* Dynamic Ambient Vinyl Glow */}
+    <div className="relative mx-auto max-w-md px-5 pt-3">
+      {/* Multi-Stop 3-Color Atmospheric Ambient Wash */}
       <div
-        className="pointer-events-none fixed inset-x-0 top-10 z-0 mx-auto h-96 max-w-md rounded-full blur-3xl transition-colors duration-1000 animate-ambient-glow"
+        className="pointer-events-none fixed inset-x-0 top-0 z-0 mx-auto h-[540px] max-w-md transition-all duration-1000 animate-ambient-glow"
         style={{
           background: pick.revealed
-            ? `radial-gradient(circle, rgba(${ambientRgb}, 0.36) 0%, rgba(10,9,13,0) 70%)`
-            : 'radial-gradient(circle, rgba(245, 158, 11, 0.2) 0%, rgba(10,9,13,0) 70%)',
+            ? `radial-gradient(ellipse 88% 64% at 24% 16%, rgba(${palette.primary}, 0.34) 0%, transparent 68%), radial-gradient(ellipse 76% 58% at 82% 24%, rgba(${palette.secondary}, 0.24) 0%, transparent 66%), linear-gradient(180deg, rgba(${palette.primary}, 0.12) 0%, rgba(9, 8, 12, 0) 92%)`
+            : 'radial-gradient(ellipse 85% 65% at 50% 18%, rgba(235, 107, 71, 0.20) 0%, transparent 72%)',
         }}
       />
 
-      <div className="relative z-10 space-y-4">
-        {/* 7-Day Pattern-Completion Weekly Ribbon (Mobbin Streak Pattern) */}
-        <div className="flex items-center justify-between rounded-2xl border border-white/[0.07] bg-[#121118]/85 px-3.5 py-2.5 backdrop-blur-md">
-          <div className="pr-3">
-            <p className="font-mono-num text-[10px] uppercase tracking-[0.18em] text-zinc-500">
-              {formatReadableDate(todayKey)}
-            </p>
-            <p className="text-xs font-semibold text-zinc-200">
-              {streak.listenedToday
-                ? `${streak.currentStreak}-day ritual intact`
-                : streak.atRiskToday
-                  ? `Keep ${streak.currentStreak}d streak alive`
-                  : 'Start your streak'}
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5">
-            {weekStrip.map((day) => (
-              <div key={day.dateKey} className="flex flex-col items-center gap-1">
-                <span
-                  className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] transition ${
-                    day.listened
-                      ? 'bg-gradient-to-br from-amber-300 to-orange-500 text-zinc-950 shadow-sm shadow-amber-500/30'
-                      : day.frozen
-                        ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40'
-                        : day.paused
-                          ? 'bg-indigo-500/25 text-indigo-200 ring-1 ring-indigo-400/40'
-                          : day.isToday
-                            ? 'bg-white/[0.08] text-amber-300 ring-1 ring-amber-400/60'
-                            : 'bg-white/[0.04] text-zinc-600'
-                  }`}
-                >
-                  {day.listened ? (
-                    <Check className="h-3 w-3 stroke-[3]" />
-                  ) : day.frozen ? (
-                    <Snowflake className="h-3 w-3" />
-                  ) : day.paused ? (
-                    <span className="font-mono-num text-[9px] font-bold">II</span>
-                  ) : (
-                    <span className="h-1.5 w-1.5 rounded-full bg-current opacity-50" />
-                  )}
-                </span>
-                <span
-                  className={`font-mono-num text-[9px] ${
-                    day.isToday ? 'font-bold text-amber-300' : 'text-zinc-500'
-                  }`}
-                >
-                  {day.dayLetter}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-
+      <div className="relative z-10">
         {/* Vacation Mode Banner */}
         {settings.vacationActive && (
-          <div className="flex items-center justify-between gap-3 rounded-2xl border border-indigo-400/30 bg-indigo-500/15 px-3.5 py-2.5 text-xs text-indigo-100">
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-[#818cf8]/30 bg-[#818cf8]/15 px-3.5 py-2.5 text-xs text-[#e0e7ff]">
             <span>Vacation Mode is on — your streak is paused safely.</span>
             <button
               type="button"
               onClick={onResumeVacation}
-              className="shrink-0 rounded-full bg-indigo-400 px-3 py-1 text-[11px] font-bold text-zinc-950"
+              className="shrink-0 rounded-full bg-[#818cf8] px-3 py-1 text-[11px] font-semibold text-[#09080c]"
             >
               Resume
             </button>
           </div>
         )}
 
-        {/* Busy-Day Length Filter Pill */}
-        {!currentLog && (
-          <div className="flex items-center justify-between px-1">
-            <span className="font-mono-num text-[10px] uppercase tracking-[0.16em] text-zinc-500">
-              Runtime Filter
-            </span>
-            <div className="flex items-center rounded-full bg-white/[0.05] p-0.5 text-[11px] ring-1 ring-white/10">
-              <button
-                type="button"
-                onClick={() => onChangeLengthFilter('any')}
-                className={`rounded-full px-2.5 py-1 font-medium transition ${
-                  settings.lengthFilter === 'any'
-                    ? 'bg-amber-400 font-semibold text-zinc-950'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                Any Length
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeLengthFilter('short')}
-                className={`rounded-full px-2.5 py-1 font-medium transition ${
-                  settings.lengthFilter === 'short'
-                    ? 'bg-amber-400 font-semibold text-zinc-950'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                Short &lt;40m
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* SPOILER-FREE HINT & TACTILE VINYL REVEAL */}
+        {/* SPOILER-FREE FRAMELESS MYSTERY JACKET */}
         {!pick.revealed ? (
-          <div className="overflow-hidden rounded-[2rem] border border-white/10 bg-[#13121a]/95 p-5 shadow-2xl">
-            {/* Analog Catalog Header Strip */}
-            <div className="flex items-center justify-between border-b border-white/[0.07] pb-3 font-mono-num text-[10px] uppercase tracking-[0.2em] text-zinc-500">
-              <span>{catalogCode} • 33⅓ RPM</span>
-              <span className="text-amber-300/90">Side A</span>
-            </div>
-
-            <div className="mt-4 text-center">
-              <h1 className="font-display text-3xl italic text-zinc-50">Today&apos;s Pressing</h1>
-              <p className="mt-1 text-xs text-zinc-400">
-                Spoiler-free liner notes — tap the jacket to reveal
-              </p>
-            </div>
-
-            {/* Mystery Vinyl Sleeve + Peeking Spinning Record */}
-            <div className="relative mx-auto my-6 flex h-56 w-64 items-center justify-center">
-              <div
-                className={`vinyl-grooves absolute h-48 w-48 rounded-full border border-white/10 shadow-2xl transition-all duration-700 ${
-                  isSpinning
-                    ? 'translate-x-12 scale-105 animate-vinyl-fast'
-                    : 'translate-x-8 animate-vinyl-slow'
+          <div className="animate-sleeve-pop flex flex-col items-center pt-1">
+            {/* Catalog Stamp + Inline <40m Toggle */}
+            <div className="mb-5 flex w-full items-center justify-between gap-2">
+              <span className="font-meta text-[11px] font-medium uppercase tracking-[0.15em] text-[#7c766e]">
+                {catalogCode} · 33⅓ RPM
+              </span>
+              <button
+                type="button"
+                onClick={toggleShortFilter}
+                className={`font-meta rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                  isShortOnly
+                    ? 'border-[#eb6b47]/60 bg-[#eb6b47]/15 text-[#f5a68e]'
+                    : 'border-white/[0.12] bg-white/[0.03] text-[#c7c0b6] hover:text-[#f5f2eb]'
                 }`}
               >
-                <div className="absolute inset-0 m-auto h-16 w-16 rounded-full bg-gradient-to-br from-amber-300 via-amber-500 to-orange-600 shadow-inner" />
-                <div className="absolute inset-0 m-auto h-3.5 w-3.5 rounded-full bg-[#0a090d]" />
+                {isShortOnly ? '✓ Short <40m' : '<40m only'}
+              </button>
+            </div>
+
+            {/* Tactile Mystery Jacket + Peeking Vinyl */}
+            <div className="relative flex w-full items-center justify-center py-2">
+              <div
+                className={`vinyl-grooves absolute right-2 h-[212px] w-[212px] rounded-full border border-white/[0.08] shadow-2xl transition-all duration-700 ${
+                  isSpinning
+                    ? 'translate-x-8 scale-105 animate-vinyl-fast'
+                    : 'animate-vinyl-slow'
+                }`}
+              >
+                <div className="absolute inset-0 m-auto h-[66px] w-[66px] rounded-full bg-[#eb6b47]" />
+                <div className="absolute inset-0 m-auto h-3 w-3 rounded-full bg-[#09080c]" />
               </div>
 
               <button
                 type="button"
                 onClick={handleSpinReveal}
-                className={`sleeve-shadow group relative z-10 flex h-52 w-52 -translate-x-5 flex-col justify-between rounded-2xl bg-gradient-to-br from-[#211f2c] via-[#16151f] to-[#0f0e15] p-4 text-left transition duration-300 hover:border-amber-400/40 active:scale-95 ${
-                  isSpinning ? 'scale-95 opacity-80' : ''
+                className={`sleeve-shadow group relative z-10 mr-9 flex h-[238px] w-[238px] flex-col justify-between rounded-2xl bg-gradient-to-br from-[#25211e] via-[#171513] to-[#111014] p-5 text-left transition duration-300 hover:scale-[1.01] active:scale-[0.98] ${
+                  isSpinning ? 'scale-95 opacity-85' : ''
                 }`}
               >
-                <div className="flex items-center justify-between font-mono-num text-[9px] uppercase tracking-[0.2em] text-zinc-500">
-                  <span>DailySpin</span>
+                <div className="font-meta flex items-center justify-between text-[11px] uppercase tracking-[0.16em] text-[#9a9288]">
+                  <span>Side A</span>
                   <span>Stereo</span>
                 </div>
                 <div className="my-auto flex flex-col items-center text-center">
-                  <div className="mb-2.5 flex h-12 w-12 items-center justify-center rounded-full bg-amber-400/15 text-amber-300 ring-1 ring-amber-400/35 transition group-hover:scale-110">
-                    <Disc3 className={`h-6 w-6 ${isSpinning ? 'animate-spin' : ''}`} />
+                  <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full border border-white/20 text-[#eb6b47] transition group-hover:scale-105">
+                    <Disc3 className={`h-5 w-5 ${isSpinning ? 'animate-spin' : ''}`} />
                   </div>
-                  <span className="font-display text-2xl italic text-zinc-100">Mystery Jacket</span>
-                </div>
-                <div className="flex items-center justify-between border-t border-white/[0.08] pt-2 font-mono-num text-[10px] text-zinc-400">
-                  <span>{extractYear(album.releaseDate)}</span>
-                  <span>
-                    {album.durationMs > 0 ? formatDurationMs(album.durationMs) : `${album.totalTracks} tracks`}
+                  <span className="font-display text-2xl italic text-[#f5f2eb]">
+                    Today&apos;s Pressing
                   </span>
+                </div>
+                <div className="font-meta text-center text-[11px] uppercase tracking-[0.14em] text-[#8a8277]">
+                  Tap jacket to reveal
                 </div>
               </button>
             </div>
 
-            {/* Editorial Liner-Notes Clue Bar */}
-            <div className="grid grid-cols-3 divide-x divide-white/[0.08] rounded-2xl bg-black/35 py-3 text-center ring-1 ring-white/[0.06]">
+            {/* Single Deduplicated Hairline Clue Ledger */}
+            <div className="mt-6 grid w-full grid-cols-3 border-y border-white/[0.08] py-3 text-center">
               <div className="px-2">
-                <p className="font-mono-num text-[9px] uppercase tracking-[0.16em] text-zinc-500">Genre</p>
-                <p className="mt-1 truncate text-xs font-semibold text-amber-200">{primaryGenre}</p>
+                <p className="font-meta text-[11px] uppercase tracking-[0.12em] text-[#7c766e]">
+                  Genre
+                </p>
+                <p className="mt-1 truncate text-xs font-semibold text-[#eb6b47]">
+                  {primaryGenre}
+                </p>
               </div>
-              <div className="px-2">
-                <p className="font-mono-num text-[9px] uppercase tracking-[0.16em] text-zinc-500">Pressed</p>
-                <p className="font-mono-num mt-1 text-xs font-semibold text-zinc-100">
+              <div className="border-x border-white/[0.08] px-2">
+                <p className="font-meta text-[11px] uppercase tracking-[0.12em] text-[#7c766e]">
+                  Pressed
+                </p>
+                <p className="font-meta mt-1 text-xs font-semibold text-[#f5f2eb]">
                   {extractYear(album.releaseDate)}
                 </p>
               </div>
               <div className="px-2">
-                <p className="font-mono-num text-[9px] uppercase tracking-[0.16em] text-zinc-500">Runtime</p>
-                <p className="font-mono-num mt-1 text-xs font-semibold text-zinc-100">
-                  {album.durationMs > 0 ? formatDurationMs(album.durationMs) : `${album.totalTracks} trk`}
+                <p className="font-meta text-[11px] uppercase tracking-[0.12em] text-[#7c766e]">
+                  Runtime
+                </p>
+                <p className="font-meta mt-1 text-xs font-semibold text-[#f5f2eb]">
+                  {album.durationMs > 0
+                    ? formatDurationMs(album.durationMs)
+                    : `${album.totalTracks} ${album.totalTracks === 1 ? 'track' : 'tracks'}`}
                 </p>
               </div>
             </div>
@@ -413,350 +421,358 @@ export function TodayPage({
               type="button"
               onClick={handleSpinReveal}
               disabled={isSpinning}
-              className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 py-3.5 text-sm font-bold text-zinc-950 shadow-xl shadow-amber-500/20 transition hover:brightness-105 active:scale-[0.98]"
+              className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-[#eb6b47] py-3.5 text-sm font-semibold text-[#fcfbf7] shadow-lg shadow-[#eb6b47]/20 transition hover:brightness-105 active:scale-[0.98] disabled:opacity-70"
             >
               <Disc3 className={`h-4 w-4 ${isSpinning ? 'animate-spin' : ''}`} />
-              {isSpinning ? 'Dropping the needle…' : 'Drop the Needle & Reveal'}
+              {isSpinning ? 'Dropping the needle…' : 'Drop the Needle'}
             </button>
+
+            <div className="w-full">{weekStripSection}</div>
           </div>
         ) : (
-          /* REVEALED EDITORIAL ALBUM STAGE */
-          <div className="animate-sleeve-pop space-y-4">
-            <div className="overflow-hidden rounded-[2rem] border border-white/10 bg-[#13121a]/92 p-4 shadow-2xl backdrop-blur-md">
-              {/* Top Catalog & Runtime Strip */}
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <span className="inline-flex min-w-0 items-center gap-1.5 truncate rounded-full bg-white/[0.06] px-3 py-1 text-[11px] font-medium text-amber-200 ring-1 ring-white/10">
-                  <Sparkles className="h-3 w-3 shrink-0 text-amber-400" />
-                  <span className="truncate">{pick.reason}</span>
-                </span>
-                <span className="font-mono-num flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-zinc-400">
-                  <Clock className="h-3.5 w-3.5" />
-                  {album.durationMs > 0 ? formatDurationMs(album.durationMs) : `${album.totalTracks} tracks`}
-                </span>
-              </div>
-
-              {/* Cover Art with Peeking Spinning Vinyl Disc */}
-              <div className="relative mx-auto my-1 flex items-center justify-center py-1">
-                <div className="vinyl-grooves animate-vinyl-slow absolute right-1 h-[78%] aspect-square rounded-full border border-white/10 opacity-90 shadow-2xl">
-                  <div
-                    className="absolute inset-0 m-auto h-[32%] w-[32%] rounded-full"
-                    style={{ backgroundColor: `rgba(${ambientRgb}, 0.85)` }}
-                  />
-                  <div className="absolute inset-0 m-auto h-3 w-3 rounded-full bg-[#0a090d]" />
-                </div>
-
-                <div className="sleeve-shadow relative z-10 mr-8 aspect-square w-[84%] overflow-hidden rounded-2xl bg-zinc-900">
-                  {album.imageUrl ? (
-                    <img
-                      src={album.imageUrl}
-                      alt={`${album.name} by ${album.artistName}`}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="vinyl-grooves flex h-full w-full items-center justify-center">
-                      <Disc3 className="h-16 w-16 text-zinc-600" />
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Expressive Editorial Title & Liner Metadata */}
-              <div className="mt-4">
-                <h2 className="font-display text-3xl leading-[1.08] font-semibold text-zinc-50">
-                  {album.name}
-                </h2>
-                <div className="mt-1.5 flex items-baseline justify-between gap-2">
-                  <p className="truncate text-base font-medium text-zinc-300">{album.artistName}</p>
-                  <span className="font-mono-num shrink-0 text-xs text-zinc-500">
-                    {extractYear(album.releaseDate)} • {album.tracks.length || album.totalTracks} TRK
-                  </span>
-                </div>
-
-                {album.genres.length > 0 && (
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {album.genres.slice(0, 3).map((g) => (
-                      <span
-                        key={g}
-                        className="rounded-full bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300 ring-1 ring-white/10"
-                      >
-                        {capitalizeGenre(g)}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Completed State OR Commitment CTAs */}
-              {currentLog ? (
-                <div className="mt-5 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-emerald-300">
-                      <CheckCircle2 className="h-5 w-5" />
-                      <span className="text-sm font-semibold">Ritual complete!</span>
-                    </div>
-                    <div className="flex items-center gap-0.5">
-                      {[1, 2, 3, 4, 5].map((s) => (
-                        <Star
-                          key={s}
-                          className={`h-3.5 w-3.5 ${
-                            s <= currentLog.rating
-                              ? 'fill-amber-400 text-amber-400'
-                              : 'text-zinc-600'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                  {currentLog.favoriteTrack && (
-                    <p className="mt-2 text-xs text-zinc-200">
-                      <span className="text-zinc-400">Standout track:</span> {currentLog.favoriteTrack}
-                    </p>
-                  )}
-                  {currentLog.notes && (
-                    <p className="mt-1 text-xs italic text-zinc-300">&ldquo;{currentLog.notes}&rdquo;</p>
-                  )}
-
-                  <div className="mt-4 flex gap-2">
-                    <a
-                      href={album.spotifyUrl.replace(/(\/search\/[^/]+)\/albums$/, '$1')}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/[0.08] py-2.5 text-xs font-semibold text-zinc-100 ring-1 ring-white/10"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      Open in Spotify
-                    </a>
-                    <button
-                      type="button"
-                      onClick={onBonusSpin}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-400/20 py-2.5 text-xs font-semibold text-amber-200 ring-1 ring-amber-400/35 transition hover:bg-amber-400/30"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      Bonus Spin
-                    </button>
-                  </div>
-                </div>
+          /* REVEALED FRAMELESS ATMOSPHERIC ALBUM STAGE */
+          <div className="animate-sleeve-pop pt-1">
+            {/* Top Tag Row: Pick Reason Pill + Inline <40m Toggle */}
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <span
+                className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-white/[0.10] bg-white/[0.05] px-3 py-1 text-[11px] font-medium backdrop-blur-md"
+                style={{ color: palette.accentHex }}
+              >
+                <Sparkles className="h-3 w-3 shrink-0" />
+                <span className="truncate">{pick.reason}</span>
+              </span>
+              {!currentLog ? (
+                <button
+                  type="button"
+                  onClick={toggleShortFilter}
+                  className="font-meta shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium transition"
+                  style={{
+                    borderColor: isShortOnly ? palette.accentHex : 'rgba(255,255,255,0.14)',
+                    color: isShortOnly ? palette.accentHex : '#7c766e',
+                    backgroundColor: isShortOnly ? `rgba(${palette.primary}, 0.14)` : 'transparent',
+                  }}
+                >
+                  {isShortOnly ? '✓ <40m' : '<40m'}
+                </button>
               ) : (
-                <div className="mt-5 space-y-2.5">
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <a
-                      href={album.spotifyUrl.replace(/(\/search\/[^/]+)\/albums$/, '$1')}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-center gap-2 rounded-2xl bg-[#1DB954] py-3.5 text-sm font-bold text-zinc-950 shadow-lg shadow-emerald-500/15 transition hover:brightness-105 active:scale-[0.98]"
-                    >
-                      <ExternalLink className="h-4 w-4" />
-                      Listen Now
-                    </a>
-                    <button
-                      type="button"
-                      onClick={onOpenLogModal}
-                      className="flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 py-3.5 text-sm font-bold text-zinc-950 shadow-lg shadow-amber-500/20 transition hover:brightness-105 active:scale-[0.98]"
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                      Complete Spin
-                    </button>
-                  </div>
-
-                  {/* Secondary Controls */}
-                  <div className="grid grid-cols-3 gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={onReroll}
-                      disabled={rerollsRemaining <= 0}
-                      className="flex flex-col items-center justify-center gap-0.5 rounded-xl bg-white/[0.04] py-2.5 text-[11px] font-medium text-zinc-300 ring-1 ring-white/[0.08] transition hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5 text-amber-300" />
-                      <span>Reroll ({rerollsRemaining})</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={onAlreadyHeard}
-                      className="flex flex-col items-center justify-center gap-0.5 rounded-xl bg-white/[0.04] py-2.5 text-[11px] font-medium text-zinc-300 ring-1 ring-white/[0.08] transition hover:bg-white/[0.08]"
-                    >
-                      <Check className="h-3.5 w-3.5 text-emerald-400" />
-                      <span>Already Heard</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={onSkip}
-                      className="flex flex-col items-center justify-center gap-0.5 rounded-xl bg-white/[0.04] py-2.5 text-[11px] font-medium text-zinc-300 ring-1 ring-white/[0.08] transition hover:bg-white/[0.08]"
-                    >
-                      <FastForward className="h-3.5 w-3.5 text-zinc-400" />
-                      <span>Skip</span>
-                    </button>
-                  </div>
-                </div>
+                <span className="font-meta shrink-0 text-[11px] font-semibold text-[#4ade80]">
+                  Logged ✓
+                </span>
               )}
             </div>
 
-            {/* Wikipedia Editorial Liner Notes */}
-            {linerNotes && (
-              <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#13121a]/85">
-                <button
-                  type="button"
-                  onClick={() => setNotesExpanded((v) => !v)}
-                  className="flex w-full items-center justify-between px-4 py-3 text-left"
-                >
-                  <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-amber-300/90">
-                    <BookOpen className="h-3.5 w-3.5" />
-                    Liner Notes
-                  </span>
-                  {notesExpanded ? (
-                    <ChevronUp className="h-4 w-4 text-zinc-400" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4 text-zinc-400" />
-                  )}
-                </button>
-                {notesExpanded && (
-                  <div className="border-t border-white/[0.06] px-4 py-3">
-                    <p className="text-xs leading-relaxed text-zinc-300">{linerNotes.extract}</p>
-                    {linerNotes.pageUrl && (
-                      <a
-                        href={linerNotes.pageUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-amber-300/80 hover:text-amber-200"
-                      >
-                        Read more on Wikipedia <ExternalLink className="h-3 w-3" />
-                      </a>
-                    )}
-                  </div>
-                )}
+            {/* Frameless Cover Art + Peeking Spinning Vinyl */}
+            <div className="relative flex items-center justify-center py-1">
+              <div className="vinyl-grooves animate-vinyl-slow absolute right-2 h-[212px] w-[212px] rounded-full border border-white/[0.08] shadow-2xl">
+                <div
+                  className="absolute inset-0 m-auto h-[68px] w-[68px] rounded-full transition-colors duration-700"
+                  style={{ backgroundColor: palette.accentHex }}
+                />
+                <div className="absolute inset-0 m-auto h-3 w-3 rounded-full bg-[#09080c]" />
               </div>
-            )}
 
-            {/* Themes & Meaning */}
-            {linerNotes?.themes && (
-              <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#13121a]/85">
-                <button
-                  type="button"
-                  onClick={() => setThemesExpanded((v) => !v)}
-                  className="flex w-full items-center justify-between px-4 py-3 text-left"
-                >
-                  <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-violet-300/90">
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Themes &amp; Meaning
-                  </span>
-                  {themesExpanded ? (
-                    <ChevronUp className="h-4 w-4 text-zinc-400" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4 text-zinc-400" />
-                  )}
-                </button>
-                {themesExpanded && (
-                  <div className="border-t border-white/[0.06] px-4 py-3">
-                    <p className="text-xs leading-relaxed text-zinc-300">{linerNotes.themes}</p>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Expandable Tracklist with Bookmark Checklist & 30s Previews */}
-            <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#13121a]/85">
-              <button
-                type="button"
-                onClick={() => setTracksExpanded((v) => !v)}
-                className="flex w-full items-center justify-between px-4 py-3.5 text-left"
-              >
-                <div>
-                  <span className="text-sm font-semibold text-zinc-200">
-                    Side A &amp; B Tracklist ({album.tracks.length || album.totalTracks})
-                  </span>
-                  {checkedSet.size > 0 && (
-                    <span className="font-mono-num ml-2 rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] text-amber-300">
-                      {checkedSet.size}/{album.tracks.length} heard
-                    </span>
-                  )}
-                </div>
-                {tracksExpanded ? (
-                  <ChevronUp className="h-4 w-4 text-zinc-400" />
+              <div className="sleeve-shadow relative z-10 mr-9 aspect-square w-[240px] max-w-[78%] overflow-hidden rounded-2xl bg-[#131218]">
+                {album.imageUrl ? (
+                  <img
+                    src={album.imageUrl}
+                    alt={`${album.name} by ${album.artistName}`}
+                    className="h-full w-full object-cover"
+                  />
                 ) : (
-                  <ChevronDown className="h-4 w-4 text-zinc-400" />
+                  <div className="vinyl-grooves flex h-full w-full items-center justify-center">
+                    <Disc3 className="h-14 w-14 text-[#7c766e]" />
+                  </div>
                 )}
-              </button>
+              </div>
+            </div>
 
-              {tracksExpanded && (
-                <div className="border-t border-white/[0.06] px-2 py-2">
+            {/* Editorial Title, Artist, Genre Tags & Metadata */}
+            <div className="mt-6">
+              <h1 className="font-display text-[32px] leading-[1.06] font-normal text-[#f5f2eb]">
+                {album.name}
+              </h1>
+              <div className="mt-1.5 flex items-baseline justify-between gap-3">
+                <p className="truncate text-[15px] font-medium text-[#c7c0b6]">
+                  {album.artistName}
+                </p>
+                <span className="font-meta shrink-0 text-xs text-[#7c766e]">
+                  {extractYear(album.releaseDate)} ·{' '}
+                  {album.tracks.length || album.totalTracks}{' '}
+                  {(album.tracks.length || album.totalTracks) === 1 ? 'track' : 'tracks'}
+                  {album.durationMs > 0 ? ` · ${formatDurationMs(album.durationMs)}` : ''}
+                </span>
+              </div>
+            </div>
+
+            {/* Completed State OR Primary CTA Pair + Quiet Hairline Utility Bar */}
+            {currentLog ? (
+              <div className="mt-5 rounded-2xl border border-white/[0.10] bg-[#131218]/90 p-4">
+                <div className="flex items-center justify-between">
+                  <span className="font-meta text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4ade80]">
+                    Ritual Complete
+                  </span>
+                  <div className="flex items-center gap-0.5">
+                    {[1, 2, 3, 4, 5].map((s) => (
+                      <Star
+                        key={s}
+                        className={`h-3.5 w-3.5 ${
+                          s <= currentLog.rating
+                            ? 'fill-[#e8a838] text-[#e8a838]'
+                            : 'text-white/15'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+                {currentLog.favoriteTrack && (
+                  <p className="mt-2 text-xs text-[#f5f2eb]">
+                    <span className="text-[#7c766e]">Standout:</span> {currentLog.favoriteTrack}
+                  </p>
+                )}
+                {currentLog.notes && (
+                  <p className="mt-1 text-xs italic text-[#c7c0b6]">
+                    &ldquo;{currentLog.notes}&rdquo;
+                  </p>
+                )}
+
+                <div className="mt-4 grid grid-cols-2 gap-2.5">
+                  <a
+                    href={safeSpotifyUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center justify-center gap-1.5 rounded-full border border-white/[0.14] py-2.5 text-xs font-medium text-[#f5f2eb] transition hover:bg-white/[0.06]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Open in Spotify
+                  </a>
+                  <button
+                    type="button"
+                    onClick={onBonusSpin}
+                    className="flex items-center justify-center gap-1.5 rounded-full bg-[#f5f2eb] py-2.5 text-xs font-semibold text-[#09080c] transition hover:bg-white"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Bonus Spin
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="mt-5 grid grid-cols-2 gap-2.5">
+                  <a
+                    href={safeSpotifyUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center justify-center gap-2 rounded-full bg-[#1DB954] py-3 text-sm font-semibold text-[#09080c] shadow-lg shadow-[#1DB954]/20 transition hover:brightness-105 active:scale-[0.98]"
+                  >
+                    <ExternalLink className="h-4 w-4 shrink-0" />
+                    Listen Now
+                  </a>
+                  <button
+                    type="button"
+                    onClick={onOpenLogModal}
+                    className="flex items-center justify-center gap-2 rounded-full border py-3 text-sm font-medium text-[#f5f2eb] transition hover:brightness-110 active:scale-[0.98]"
+                    style={{
+                      backgroundColor: `rgba(${palette.primary}, 0.24)`,
+                      borderColor: `rgba(${palette.primary}, 0.55)`,
+                    }}
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    Complete Spin
+                  </button>
+                </div>
+
+                {/* Larger Stacked Secondary Bar with Pronounced Colored Icons */}
+                <div className="mt-4 grid grid-cols-3 border-y border-white/[0.08] text-center">
+                  <button
+                    type="button"
+                    onClick={onReroll}
+                    disabled={rerollsRemaining <= 0}
+                    className="flex flex-col items-center justify-center gap-1.5 py-3 text-xs font-medium text-[#c7c0b6] transition hover:bg-white/[0.03] hover:text-[#f5f2eb] disabled:cursor-not-allowed disabled:opacity-35"
+                  >
+                    <RefreshCw className="h-[18px] w-[18px] text-[#e8a838]" />
+                    <span>Reroll ({rerollsRemaining})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onAlreadyHeard}
+                    className="flex flex-col items-center justify-center gap-1.5 border-x border-white/[0.08] py-3 text-xs font-medium text-[#c7c0b6] transition hover:bg-white/[0.03] hover:text-[#f5f2eb]"
+                  >
+                    <Check className="h-[18px] w-[18px] stroke-[2.3] text-[#4ade80]" />
+                    <span>Heard</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onSkip}
+                    className="flex flex-col items-center justify-center gap-1.5 py-3 text-xs font-medium text-[#c7c0b6] transition hover:bg-white/[0.03] hover:text-[#f5f2eb]"
+                  >
+                    <FastForward className="h-[18px] w-[18px] text-[#6a97ff]" />
+                    <span>Skip</span>
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* Below-the-Fold Underline Tabs: Tracklist | Liner Notes */}
+            <section className="mt-6">
+              <div className="flex items-center gap-6 border-b border-white/[0.08]">
+                <button
+                  type="button"
+                  onClick={() => setSubTab('tracklist')}
+                  className={`relative pb-2.5 text-xs font-medium tracking-wide transition ${
+                    subTab === 'tracklist'
+                      ? 'text-[#f5f2eb]'
+                      : 'text-[#7c766e] hover:text-[#c7c0b6]'
+                  }`}
+                >
+                  Tracklist
+                  <span className="font-meta ml-1.5 text-[11px] text-[#7c766e]">
+                    {checkedSet.size}/{album.tracks.length || album.totalTracks}
+                  </span>
+                  {subTab === 'tracklist' && (
+                    <span
+                      className="absolute inset-x-0 bottom-0 h-[2px] rounded-full"
+                      style={{ backgroundColor: palette.accentHex }}
+                    />
+                  )}
+                </button>
+
+                {hasNotes && (
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('notes')}
+                    className={`relative pb-2.5 text-xs font-medium tracking-wide transition ${
+                      subTab === 'notes'
+                        ? 'text-[#f5f2eb]'
+                        : 'text-[#7c766e] hover:text-[#c7c0b6]'
+                    }`}
+                  >
+                    Liner Notes
+                    {subTab === 'notes' && (
+                      <span
+                        className="absolute inset-x-0 bottom-0 h-[2px] rounded-full"
+                        style={{ backgroundColor: palette.accentHex }}
+                      />
+                    )}
+                  </button>
+                )}
+              </div>
+
+              {subTab === 'tracklist' || !hasNotes ? (
+                <div className="mt-1">
                   {loadingTracks ? (
-                    <p className="px-3 py-4 text-center text-xs text-zinc-400">
-                      Loading tracks from Spotify…
+                    <p className="py-6 text-center text-xs text-[#7c766e]">
+                      Loading tracks…
                     </p>
                   ) : album.tracks.length === 0 ? (
-                    <p className="px-3 py-4 text-center text-xs text-zinc-500">
+                    <p className="py-6 text-center text-xs text-[#7c766e]">
                       Tracklist unavailable offline. Open in Spotify to listen.
                     </p>
                   ) : (
-                    <>
-                      <p className="px-3 pb-2 text-[11px] text-zinc-500">
-                        Tap a track to bookmark progress
-                        {Object.keys(previewsByTitle).length > 0 ? ', or ▶ to sample 30s.' : '.'}
-                      </p>
-                      <ul className="space-y-0.5">
-                        {album.tracks.map((track) => {
-                          const checked = checkedSet.has(track.id);
-                          const previewUrl = previewsByTitle[normalizeAlbumTitle(track.name)];
-                          const isPlaying = playingTrackId === track.id;
-                          return (
-                            <li key={track.id} className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => onToggleTrackCheck(track.id)}
-                                className={`flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2 text-left transition ${
-                                  checked
-                                    ? 'bg-amber-400/10 text-zinc-300'
-                                    : 'text-zinc-200 hover:bg-white/[0.04]'
+                    <ul className="divide-y divide-white/[0.07]">
+                      {album.tracks.map((track) => {
+                        const checked = checkedSet.has(track.id);
+                        const previewUrl = previewsByTitle[normalizeAlbumTitle(track.name)];
+                        const isPlaying = playingTrackId === track.id;
+                        return (
+                          <li key={track.id} className="flex items-center gap-2.5 py-2.5">
+                            <button
+                              type="button"
+                              onClick={() => onToggleTrackCheck(track.id)}
+                              className="group flex min-w-0 flex-1 items-center gap-3 text-left"
+                            >
+                              <span
+                                className="font-meta flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[11px] font-semibold transition"
+                                style={{
+                                  borderColor: checked
+                                    ? palette.accentHex
+                                    : 'rgba(255,255,255,0.16)',
+                                  backgroundColor: checked ? palette.accentHex : 'transparent',
+                                  color: checked ? '#09080c' : '#7c766e',
+                                }}
+                              >
+                                {checked ? (
+                                  <Check className="h-3 w-3 stroke-[3]" />
+                                ) : (
+                                  track.trackNumber
+                                )}
+                              </span>
+                              <span
+                                className={`flex-1 truncate text-sm transition ${
+                                  checked ? 'text-[#7c766e] line-through' : 'text-[#f5f2eb]'
                                 }`}
                               >
-                                <span
-                                  className={`font-mono-num flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[10px] transition ${
-                                    checked
-                                      ? 'border-amber-400 bg-amber-400 text-zinc-950'
-                                      : 'border-white/20 text-zinc-500'
-                                  }`}
-                                >
-                                  {checked ? <Check className="h-3.5 w-3.5 stroke-[2.8]" /> : track.trackNumber}
-                                </span>
-                                <span
-                                  className={`flex-1 truncate text-sm ${
-                                    checked ? 'line-through opacity-60' : ''
-                                  }`}
-                                >
-                                  {track.name}
-                                </span>
-                                <span className="font-mono-num text-xs text-zinc-500">
-                                  {formatTrackDuration(track.durationMs)}
-                                </span>
+                                {track.name}
+                              </span>
+                              <span className="font-meta text-xs text-[#7c766e]">
+                                {formatTrackDuration(track.durationMs)}
+                              </span>
+                            </button>
+
+                            {previewUrl && (
+                              <button
+                                type="button"
+                                onClick={() => handleTogglePreview(track.id, previewUrl)}
+                                aria-label={
+                                  isPlaying ? `Pause ${track.name}` : `Preview ${track.name}`
+                                }
+                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition"
+                                style={{
+                                  borderColor: isPlaying
+                                    ? palette.accentHex
+                                    : 'rgba(255,255,255,0.14)',
+                                  backgroundColor: isPlaying ? palette.accentHex : 'transparent',
+                                  color: isPlaying ? '#09080c' : '#c7c0b6',
+                                }}
+                              >
+                                {isPlaying ? (
+                                  <Pause className="h-3 w-3 fill-current" />
+                                ) : (
+                                  <Play className="h-3 w-3 translate-x-[1px] fill-current" />
+                                )}
                               </button>
-                              {previewUrl && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleTogglePreview(track.id, previewUrl)}
-                                  aria-label={isPlaying ? `Pause ${track.name}` : `Preview ${track.name}`}
-                                  className={`mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition ${
-                                    isPlaying
-                                      ? 'bg-amber-400 text-zinc-950'
-                                      : 'bg-white/[0.06] text-zinc-300 hover:bg-white/15'
-                                  }`}
-                                >
-                                  {isPlaying ? (
-                                    <Pause className="h-3.5 w-3.5 fill-current" />
-                                  ) : (
-                                    <Play className="h-3.5 w-3.5 translate-x-[1px] fill-current" />
-                                  )}
-                                </button>
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              ) : (
+                <div className="mt-4 space-y-5 text-sm leading-relaxed text-[#c7c0b6]">
+                  {linerNotes?.extract && (
+                    <div className="border-l-2 border-[#eb6b47] pl-3.5">
+                      <p className="font-meta mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#eb6b47]">
+                        <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                        <span>Liner Notes</span>
+                      </p>
+                      <p>{linerNotes.extract}</p>
+                    </div>
+                  )}
+                  {linerNotes?.themes && (
+                    <div className="border-l-2 border-[#6a97ff] pl-3.5">
+                      <p className="font-meta mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#6a97ff]">
+                        <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                        <span>Themes &amp; Meaning</span>
+                      </p>
+                      <p>{linerNotes.themes}</p>
+                    </div>
+                  )}
+                  {linerNotes?.pageUrl && (
+                    <a
+                      href={linerNotes.pageUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-medium underline underline-offset-4 transition hover:opacity-80"
+                      style={{ color: palette.accentHex }}
+                    >
+                      Read more on Wikipedia <ExternalLink className="h-3 w-3" />
+                    </a>
                   )}
                 </div>
               )}
-            </div>
+            </section>
+
+            {weekStripSection}
           </div>
         )}
       </div>

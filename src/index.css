@@ -4,13 +4,24 @@
   :root {
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
-    --ambient-rgb: 217, 119, 6;
+    --ambient-rgb: 235, 107, 71;
+    --ds-canvas: #09080c;
+    --ds-surface: #131218;
+    --ds-ink: #f5f2eb;
+    --ds-ink-soft: #c7c0b6;
+    --ds-muted: #7c766e;
+    --ds-rule: rgba(255, 255, 255, 0.08);
+    --ds-today: #eb6b47;
+    --ds-artists: #6a97ff;
+    --ds-streaks: #e8a838;
+    --ds-freeze: #5eead4;
+    --ds-settings: #4ade80;
   }
 
   html,
   body {
     color-scheme: dark;
-    background-color: #0a090d;
+    background-color: #09080c;
     color: #f5f2eb;
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     overscroll-behavior-y: none;
@@ -28,16 +39,20 @@
 .font-display {
   font-family: 'Fraunces', Georgia, serif;
   font-optical-sizing: auto;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.022em;
 }
 
-.font-mono-num {
-  font-family: 'Space Mono', ui-monospace, monospace;
+/* Stylistic geometric record-sleeve typography for dates, years, genres, and readouts */
+.font-mono-num,
+.font-meta {
+  font-family: 'Josefin Sans', 'Avenir Next', 'Futura', -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
 }
 
 /* Subtle analog studio film grain */
 .analog-grain {
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
 }
 
 /* Vinyl spin & reveal animations */
@@ -52,7 +67,7 @@
 
 @keyframes sleeve-pop {
   0% {
-    transform: scale(0.95) translateY(10px);
+    transform: scale(0.97) translateY(8px);
     opacity: 0;
   }
   100% {
@@ -63,44 +78,44 @@
 
 @keyframes pulse-glow {
   0%, 100% {
-    opacity: 0.44;
+    opacity: 0.85;
   }
   50% {
-    opacity: 0.68;
+    opacity: 1;
   }
 }
 
 .animate-vinyl-slow {
-  animation: vinyl-spin 16s linear infinite;
+  animation: vinyl-spin 22s linear infinite;
 }
 
 .animate-vinyl-fast {
-  animation: vinyl-spin 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: vinyl-spin 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-sleeve-pop {
-  animation: sleeve-pop 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: sleeve-pop 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-ambient-glow {
-  animation: pulse-glow 6s ease-in-out infinite;
+  animation: pulse-glow 8s ease-in-out infinite;
 }
 
 /* Tactile vinyl grooves with subtle specular sheen */
 .vinyl-grooves {
   background:
-    radial-gradient(circle at center, #1b1922 0%, #1b1922 18%, transparent 18.5%),
+    radial-gradient(circle at center, #18161e 0%, #18161e 19%, transparent 19.5%),
     repeating-radial-gradient(
       circle at center,
-      rgba(255, 255, 255, 0.065) 0px,
-      rgba(255, 255, 255, 0.065) 1px,
+      rgba(255, 255, 255, 0.06) 0px,
+      rgba(255, 255, 255, 0.06) 1px,
       transparent 1.5px,
-      transparent 4px
+      transparent 4.2px
     ),
     conic-gradient(
       from 35deg,
-      rgba(255, 255, 255, 0.09) 0deg,
-      transparent 40deg,
+      rgba(255, 255, 255, 0.095) 0deg,
+      transparent 36deg,
       transparent 175deg,
       rgba(255, 255, 255, 0.07) 215deg,
       transparent 260deg
@@ -110,8 +125,8 @@
 
 .sleeve-shadow {
   box-shadow:
-    0 24px 48px -12px rgba(0, 0, 0, 0.72),
-    0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 28px 58px -16px rgba(0, 0, 0, 0.85),
+    0 0 0 1px rgba(255, 255, 255, 0.09),
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
@@ -120,5 +135,5 @@
 }
 
 .nav-safe-pb {
-  padding-bottom: max(0.65rem, var(--safe-bottom));
+  padding-bottom: max(0.5rem, var(--safe-bottom));
 }

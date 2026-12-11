@@ -3,13 +3,13 @@ import {
   Award,
   ChevronLeft,
   ChevronRight,
+  Compass,
   Disc3,
-  Flame,
   Music2,
   Snowflake,
   Star,
   Trash2,
-  Trophy,
+  X,
 } from 'lucide-react';
 import { formatReadableDate, toLocalDateKey } from '../lib/dates';
 import type { ListenLog, StreakState } from '../types/models';
@@ -22,8 +22,23 @@ interface HistoryPageProps {
 }
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const GENRE_BAR_COLORS = ['#eb6b47', '#6a97ff', '#e8a838', '#5eead4', '#4ade80', '#c084fc'];
+
+function makeStampCode(label: string): string {
+  if (label.toUpperCase() === 'R&B') return 'R&B';
+  const words = label
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  }
+  return (words[0] ?? 'LP').slice(0, 3).toUpperCase();
+}
 
 export function HistoryPage({ streak, logs, todayKey, onDeleteLog }: HistoryPageProps) {
+  const [subTab, setSubTab] = useState<'calendar' | 'journal'>('calendar');
   const [monthCursor, setMonthCursor] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
@@ -49,21 +64,34 @@ export function HistoryPage({ streak, logs, todayKey, onDeleteLog }: HistoryPage
   // Genre Passport breakdown across all logged listens
   const genrePassport = useMemo(() => {
     const counts = new Map<string, number>();
+    let totalSpins = 0;
     for (const log of logs) {
       const primary = log.genres[0];
       if (!primary) continue;
       const key = primary.toLowerCase();
       counts.set(key, (counts.get(key) ?? 0) + 1);
+      totalSpins += 1;
     }
     const sorted = Array.from(counts.entries())
       .sort((a, b) => b[1] - a[1])
       .slice(0, 6);
     const max = sorted[0]?.[1] ?? 1;
-    return sorted.map(([genre, count]) => ({
-      genre: genre === 'r&b' ? 'R&B' : genre.replace(/\b\w/g, (c) => c.toUpperCase()),
-      count,
-      pct: Math.round((count / max) * 100),
-    }));
+    const denom = totalSpins || 1;
+    return {
+      totalUnique: counts.size,
+      totalSpins,
+      stamps: sorted.map(([genre, count]) => {
+        const label =
+          genre === 'r&b' ? 'R&B' : genre.replace(/\b\w/g, (c) => c.toUpperCase());
+        return {
+          genre: label,
+          code: makeStampCode(label),
+          count,
+          pct: Math.round((count / max) * 100),
+          sharePct: Math.max(1, Math.round((count / denom) * 100)),
+        };
+      }),
+    };
   }, [logs]);
 
   const calendarCells = useMemo(() => {
@@ -96,368 +124,466 @@ export function HistoryPage({ streak, logs, todayKey, onDeleteLog }: HistoryPage
     year: 'numeric',
   });
 
+  const handleSelectCalendarDate = (dateKey: string) => {
+    setSelectedDate((prev) => {
+      const next = prev === dateKey ? null : dateKey;
+      if (next && listenedSet.has(next)) {
+        setSubTab('journal');
+      }
+      return next;
+    });
+  };
+
   return (
-    <div className="mx-auto max-w-md space-y-5 px-4 pt-4">
+    <div className="mx-auto max-w-md space-y-5 px-5 pt-4">
+      {/* Header */}
       <div>
-        <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-zinc-500">
-          Your Journey
+        <p className="font-meta text-[11px] font-medium uppercase tracking-[0.16em] text-[#7c766e]">
+          Your Ritual
         </p>
-        <h1 className="font-display text-3xl text-zinc-100">Streaks &amp; Journal</h1>
+        <h1 className="font-display text-[30px] leading-tight text-[#f5f2eb]">
+          Streaks &amp; Journal
+        </h1>
       </div>
 
-      {/* Streak Stats Grid */}
-      <div className="grid grid-cols-3 gap-2.5">
-        <div className="rounded-2xl border border-white/[0.08] bg-[#14141b] p-3.5">
-          <div className="flex items-center gap-1.5 text-amber-400">
-            <Flame className="h-4 w-4 fill-amber-400/30" />
-            <span className="text-[11px] font-medium text-zinc-400">Current</span>
+      {/* Open 3-Column Typographic Stats Ledger */}
+      <div>
+        <div className="grid grid-cols-3 border-y border-white/[0.08] py-3">
+          <div className="pr-3">
+            <p className="font-meta text-[11px] uppercase tracking-[0.12em] text-[#7c766e]">
+              Current
+            </p>
+            <p className="font-display mt-0.5 text-3xl text-[#e8a838]">
+              {streak.currentStreak}
+              <span className="font-meta ml-1.5 text-xs text-[#7c766e]">
+                {streak.currentStreak === 1 ? 'day' : 'days'}
+              </span>
+            </p>
           </div>
-          <p className="font-mono-num mt-1.5 text-2xl font-bold text-zinc-100">
-            {streak.currentStreak}
-            <span className="ml-1 text-xs font-normal text-zinc-500">d</span>
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-white/[0.08] bg-[#14141b] p-3.5">
-          <div className="flex items-center gap-1.5 text-orange-400">
-            <Trophy className="h-4 w-4" />
-            <span className="text-[11px] font-medium text-zinc-400">Best</span>
+          <div className="border-x border-white/[0.08] px-4">
+            <p className="font-meta text-[11px] uppercase tracking-[0.12em] text-[#7c766e]">
+              Best
+            </p>
+            <p className="font-display mt-0.5 text-3xl text-[#f5f2eb]">
+              {streak.longestStreak}
+              <span className="font-meta ml-1.5 text-xs text-[#7c766e]">
+                {streak.longestStreak === 1 ? 'day' : 'days'}
+              </span>
+            </p>
           </div>
-          <p className="font-mono-num mt-1.5 text-2xl font-bold text-zinc-100">
-            {streak.longestStreak}
-            <span className="ml-1 text-xs font-normal text-zinc-500">d</span>
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-white/[0.08] bg-[#14141b] p-3.5">
-          <div className="flex items-center gap-1.5 text-sky-400">
-            <Snowflake className="h-4 w-4" />
-            <span className="text-[11px] font-medium text-zinc-400">Freezes</span>
+          <div className="pl-4">
+            <p className="font-meta text-[11px] uppercase tracking-[0.12em] text-[#7c766e]">
+              Freezes
+            </p>
+            <p className="font-display mt-0.5 text-3xl text-[#5eead4]">
+              {streak.freezesAvailable}
+              <span className="font-meta text-xs text-[#7c766e]">/{streak.maxFreezes}</span>
+            </p>
           </div>
-          <p className="font-mono-num mt-1.5 text-2xl font-bold text-zinc-100">
-            {streak.freezesAvailable}
-            <span className="text-xs font-normal text-zinc-500">/{streak.maxFreezes}</span>
-          </p>
         </div>
-      </div>
-
-      {/* Freeze Grace Day Explainer */}
-      <div className="flex items-center justify-between rounded-2xl border border-sky-500/20 bg-sky-500/[0.07] px-4 py-3 text-xs">
-        <div className="flex items-center gap-2.5 text-sky-200">
-          <Snowflake className="h-4 w-4 shrink-0 text-sky-400" />
+        <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-sky-400/25 bg-sky-400/[0.10] px-3.5 py-1.5 text-xs text-sky-200">
+          <Snowflake className="h-3.5 w-3.5 shrink-0 text-sky-300" />
           <span>
             {streak.freezesAvailable >= streak.maxFreezes
-              ? 'Freeze shields full (3/3). Missed days are auto-protected.'
+              ? 'Freeze shields full (3/3) — missed days are auto-protected.'
               : `${streak.daysUntilNextFreeze} more listened day${streak.daysUntilNextFreeze === 1 ? '' : 's'} to earn your next Streak Freeze.`}
           </span>
         </div>
       </div>
 
-      {/* Interactive Monthly Calendar / Heatmap */}
-      <section className="rounded-3xl border border-white/[0.08] bg-[#14141b] p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() =>
-              setMonthCursor((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))
-            }
-            className="rounded-xl p-1.5 text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
-            aria-label="Previous month"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <span className="text-sm font-semibold text-zinc-200">{monthLabel}</span>
-          <button
-            type="button"
-            onClick={() =>
-              setMonthCursor((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))
-            }
-            className="rounded-xl p-1.5 text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
-            aria-label="Next month"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
+      {/* Underline Tabs: Calendar & Stats | Journal */}
+      <div className="flex items-center gap-6 border-b border-white/[0.08]">
+        <button
+          type="button"
+          onClick={() => setSubTab('calendar')}
+          className={`relative pb-2.5 text-xs font-medium tracking-wide transition ${
+            subTab === 'calendar'
+              ? 'text-[#f5f2eb]'
+              : 'text-[#7c766e] hover:text-[#c7c0b6]'
+          }`}
+        >
+          Calendar &amp; Stats
+          {subTab === 'calendar' && (
+            <span className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[#e8a838]" />
+          )}
+        </button>
 
-        <div className="mb-1.5 grid grid-cols-7 text-center text-[10px] font-medium text-zinc-500">
-          {WEEKDAYS.map((w, i) => (
-            <span key={i}>{w}</span>
-          ))}
-        </div>
+        <button
+          type="button"
+          onClick={() => setSubTab('journal')}
+          className={`relative pb-2.5 text-xs font-medium tracking-wide transition ${
+            subTab === 'journal'
+              ? 'text-[#f5f2eb]'
+              : 'text-[#7c766e] hover:text-[#c7c0b6]'
+          }`}
+        >
+          Journal
+          <span className="font-meta ml-1.5 text-[11px] text-[#7c766e]">{logs.length}</span>
+          {subTab === 'journal' && (
+            <span className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[#e8a838]" />
+          )}
+        </button>
+      </div>
 
-        <div className="grid grid-cols-7 gap-1.5">
-          {calendarCells.map((cell, idx) => {
-            if (!cell.dateKey) {
-              return <div key={`empty-${idx}`} className="h-9" />;
-            }
-            const isListened = listenedSet.has(cell.dateKey);
-            const isFrozen = frozenSet.has(cell.dateKey);
-            const isPaused = pausedSet.has(cell.dateKey);
-            const isToday = cell.dateKey === todayKey;
-            const isSelected = cell.dateKey === selectedDate;
-
-            return (
+      {subTab === 'calendar' ? (
+        <div className="space-y-6">
+          {/* Interactive Monthly Calendar Heatmap */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
               <button
-                key={cell.dateKey}
                 type="button"
                 onClick={() =>
-                  setSelectedDate((prev) => (prev === cell.dateKey ? null : cell.dateKey))
+                  setMonthCursor((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))
                 }
-                className={`font-mono-num relative flex h-9 flex-col items-center justify-center rounded-xl text-xs transition ${
-                  isListened
-                    ? 'bg-gradient-to-br from-amber-400 to-orange-500 font-semibold text-zinc-950 shadow-sm shadow-amber-500/20'
-                    : isFrozen
-                      ? 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/40'
-                      : isPaused
-                        ? 'bg-indigo-500/20 text-indigo-200 ring-1 ring-indigo-400/40'
-                        : 'bg-white/[0.03] text-zinc-400 hover:bg-white/[0.07]'
-                } ${isToday ? 'ring-2 ring-white/70' : ''} ${
-                  isSelected ? 'scale-105 ring-2 ring-amber-300' : ''
-                }`}
+                className="rounded-full p-1.5 text-[#7c766e] transition hover:bg-white/[0.06] hover:text-[#f5f2eb]"
+                aria-label="Previous month"
               >
-                <span>{cell.dayNum}</span>
-                {isFrozen && <Snowflake className="h-2.5 w-2.5 text-sky-300" />}
+                <ChevronLeft className="h-4 w-4" />
               </button>
-            );
-          })}
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
-          <div className="flex items-center gap-3">
-            <span className="flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-sm bg-amber-400" /> Listened
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-sm bg-sky-400/60" /> Frozen
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-sm bg-indigo-400/60" /> Paused
-            </span>
-          </div>
-          {selectedDate && (
-            <button
-              type="button"
-              onClick={() => setSelectedDate(null)}
-              className="text-amber-300 hover:underline"
-            >
-              Show all dates
-            </button>
-          )}
-        </div>
-      </section>
-
-      {/* 5-Star Hall of Fame Shelf */}
-      {hallOfFame.length > 0 && (
-        <section className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-500">
-              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-              5★ Hall of Fame ({hallOfFame.length})
-            </h2>
-          </div>
-          <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
-            {hallOfFame.map((log) => (
-              <div
-                key={log.id}
-                className="w-32 shrink-0 rounded-2xl border border-amber-400/20 bg-[#14141b] p-2.5"
-              >
-                {log.albumImageUrl ? (
-                  <img
-                    src={log.albumImageUrl}
-                    alt={log.albumName}
-                    className="aspect-square w-full rounded-xl object-cover ring-1 ring-white/10"
-                  />
-                ) : (
-                  <div className="flex aspect-square w-full items-center justify-center rounded-xl bg-zinc-800">
-                    <Disc3 className="h-6 w-6 text-zinc-500" />
-                  </div>
-                )}
-                <p className="font-display mt-2 truncate text-sm font-semibold text-zinc-100">
-                  {log.albumName}
-                </p>
-                <p className="truncate text-[11px] text-zinc-400">{log.artistName}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Genre Passport */}
-      {genrePassport.length > 0 && (
-        <section className="space-y-2.5 rounded-3xl border border-white/[0.08] bg-[#14141b] p-4">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-            Genre Passport
-          </h2>
-          <div className="space-y-2">
-            {genrePassport.map((item) => (
-              <div key={item.genre} className="space-y-1">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-zinc-200">{item.genre}</span>
-                  <span className="font-mono-num text-[11px] text-zinc-400">
-                    {item.count} {item.count === 1 ? 'spin' : 'spins'}
-                  </span>
-                </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-amber-300 via-orange-400 to-teal-400"
-                    style={{ width: `${item.pct}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Milestones */}
-      <section className="space-y-2">
-        <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-500">
-          <Award className="h-3.5 w-3.5 text-amber-400" />
-          Milestones
-        </h2>
-        <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
-          {streak.milestones.map((m) => (
-            <div
-              key={m.id}
-              className={`w-36 shrink-0 rounded-2xl border p-3 ${
-                m.unlocked
-                  ? 'border-amber-400/35 bg-amber-400/10'
-                  : 'border-white/[0.06] bg-[#14141b] opacity-55'
-              }`}
-            >
-              <p className="text-xs font-semibold text-zinc-100">{m.label}</p>
-              <p className="mt-0.5 text-[11px] leading-snug text-zinc-400">{m.description}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Listening Journal */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-            Listening Journal ({filteredLogs.length})
-          </h2>
-          <div className="flex items-center gap-1">
-            {[0, 4, 5].map((r) => (
+              <span className="text-sm font-semibold text-[#f5f2eb]">{monthLabel}</span>
               <button
-                key={r}
                 type="button"
-                onClick={() => setMinRating(r)}
-                className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                  minRating === r
-                    ? 'bg-amber-400/20 text-amber-300 ring-1 ring-amber-400/40'
-                    : 'bg-white/[0.04] text-zinc-400'
-                }`}
+                onClick={() =>
+                  setMonthCursor((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))
+                }
+                className="rounded-full p-1.5 text-[#7c766e] transition hover:bg-white/[0.06] hover:text-[#f5f2eb]"
+                aria-label="Next month"
               >
-                {r === 0 ? 'All' : `${r}★+`}
+                <ChevronRight className="h-4 w-4" />
               </button>
-            ))}
-          </div>
-        </div>
+            </div>
 
-        {filteredLogs.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-white/10 p-6 text-center text-sm text-zinc-500">
-            {logs.length === 0
-              ? 'Log your first album spin on the Today tab to start your journal.'
-              : 'No logged albums match this filter.'}
-          </div>
-        ) : (
-          filteredLogs.map((log) => (
-            <article
-              key={log.id}
-              className="rounded-2xl border border-white/[0.08] bg-[#14141b] p-3.5"
-            >
-              <div className="flex items-start gap-3">
-                {log.albumImageUrl ? (
-                  <img
-                    src={log.albumImageUrl}
-                    alt={log.albumName}
-                    className="h-14 w-14 shrink-0 rounded-xl object-cover ring-1 ring-white/10"
-                  />
-                ) : (
-                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-zinc-800">
-                    <Disc3 className="h-6 w-6 text-zinc-500" />
-                  </div>
-                )}
+            <div className="font-meta grid grid-cols-7 text-center text-[11px] text-[#7c766e]">
+              {WEEKDAYS.map((w, i) => (
+                <span key={i}>{w}</span>
+              ))}
+            </div>
 
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h3 className="truncate text-sm font-semibold text-zinc-100">
-                        {log.albumName}
-                      </h3>
-                      <p className="truncate text-xs text-zinc-400">{log.artistName}</p>
-                    </div>
-                    {confirmDeleteId === log.id ? (
-                      <div className="flex shrink-0 items-center gap-1 rounded-lg border border-red-500/35 bg-red-500/15 px-1.5 py-0.5">
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="rounded px-1.5 py-0.5 text-[10px] text-zinc-300 hover:bg-white/10"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setConfirmDeleteId(null);
-                            onDeleteLog(log.id);
-                          }}
-                          className="rounded bg-red-500 px-2 py-0.5 text-[10px] font-semibold text-white"
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(log.id)}
-                        title="Delete log"
-                        className="rounded-lg p-1 text-zinc-600 hover:bg-red-500/10 hover:text-red-400"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
+            <div className="grid grid-cols-7 gap-1.5">
+              {calendarCells.map((cell, idx) => {
+                if (!cell.dateKey) {
+                  return <div key={`empty-${idx}`} className="h-9" />;
+                }
+                const isListened = listenedSet.has(cell.dateKey);
+                const isFrozen = frozenSet.has(cell.dateKey);
+                const isPaused = pausedSet.has(cell.dateKey);
+                const isToday = cell.dateKey === todayKey;
+                const isSelected = cell.dateKey === selectedDate;
 
-                  <div className="mt-1.5 flex items-center gap-2">
-                    <div className="flex items-center gap-0.5">
-                      {[1, 2, 3, 4, 5].map((s) => (
-                        <Star
-                          key={s}
-                          className={`h-3.5 w-3.5 ${
-                            s <= log.rating ? 'fill-amber-400 text-amber-400' : 'text-zinc-700'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                    <span className="font-mono-num text-[11px] text-zinc-500">
-                      {formatReadableDate(log.date)}
-                    </span>
-                    {log.isBonus && (
-                      <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                        Bonus
-                      </span>
-                    )}
-                  </div>
+                return (
+                  <button
+                    key={cell.dateKey}
+                    type="button"
+                    onClick={() => handleSelectCalendarDate(cell.dateKey!)}
+                    className={`font-meta relative flex h-9 flex-col items-center justify-center rounded-xl text-xs font-medium transition ${
+                      isListened
+                        ? 'bg-[#eb6b47] font-semibold text-[#fcfbf7]'
+                        : isFrozen
+                          ? 'border border-[#5eead4]/35 bg-[#5eead4]/15 text-[#5eead4]'
+                          : isPaused
+                            ? 'border border-[#818cf8]/35 bg-[#818cf8]/20 text-[#c7d2fe]'
+                            : 'bg-white/[0.04] text-[#7c766e] hover:bg-white/[0.08]'
+                    } ${isToday ? 'ring-1 ring-[#f5f2eb]/80' : ''} ${
+                      isSelected ? 'scale-105 ring-2 ring-[#e8a838]' : ''
+                    }`}
+                  >
+                    {isFrozen ? <Snowflake className="h-3.5 w-3.5" /> : <span>{cell.dayNum}</span>}
+                  </button>
+                );
+              })}
+            </div>
 
-                  {log.favoriteTrack && (
-                    <p className="mt-2 flex items-center gap-1.5 text-xs text-zinc-300">
-                      <Music2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                      <span className="truncate">{log.favoriteTrack}</span>
-                    </p>
-                  )}
-
-                  {log.notes && (
-                    <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">{log.notes}</p>
-                  )}
-                </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#7c766e]">
+              <div className="flex items-center gap-3">
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-[#eb6b47]" /> Listened
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-[#5eead4]" /> Frozen
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-[#818cf8]" /> Paused
+                </span>
               </div>
-            </article>
-          ))
-        )}
-      </section>
+              <span className="font-meta text-[11px]">Tap a day to view log</span>
+            </div>
+          </section>
+
+          {/* 5-Star Hall of Fame Bare Record Shelf */}
+          {hallOfFame.length > 0 && (
+            <section className="space-y-3 border-t border-white/[0.08] pt-5">
+              <h2 className="font-meta flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.14em] text-[#7c766e]">
+                <Star className="h-3.5 w-3.5 fill-[#e8a838] text-[#e8a838]" />
+                5-Star Hall of Fame ({hallOfFame.length})
+              </h2>
+              <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
+                {hallOfFame.map((log) => (
+                  <div key={log.id} className="w-28 shrink-0">
+                    {log.albumImageUrl ? (
+                      <img
+                        src={log.albumImageUrl}
+                        alt={log.albumName}
+                        className="aspect-square w-28 rounded-2xl object-cover ring-1 ring-white/[0.10]"
+                      />
+                    ) : (
+                      <div className="flex aspect-square w-28 items-center justify-center rounded-2xl bg-white/[0.05]">
+                        <Disc3 className="h-6 w-6 text-[#7c766e]" />
+                      </div>
+                    )}
+                    <p className="font-display mt-2 truncate text-sm text-[#f5f2eb]">
+                      {log.albumName}
+                    </p>
+                    <p className="truncate text-[11px] text-[#7c766e]">{log.artistName}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Tactile Genre Passport Stamp Book */}
+          {genrePassport.stamps.length > 0 && (
+            <section className="space-y-3.5 border-t border-white/[0.08] pt-5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-meta flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.14em] text-[#7c766e]">
+                  <Compass className="h-3.5 w-3.5 text-[#e8a838]" />
+                  <span>Genre Passport</span>
+                </h2>
+                <span className="font-meta text-[11px] text-[#c7c0b6]">
+                  {genrePassport.totalUnique}{' '}
+                  {genrePassport.totalUnique === 1 ? 'genre' : 'genres'} stamped
+                </span>
+              </div>
+
+              {/* Segmented Listening Spectrum Bar */}
+              <div className="flex h-2 w-full gap-1 overflow-hidden rounded-full">
+                {genrePassport.stamps.map((item, idx) => (
+                  <div
+                    key={item.genre}
+                    title={`${item.genre} (${item.sharePct}%)`}
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{
+                      width: `${item.sharePct}%`,
+                      backgroundColor: GENRE_BAR_COLORS[idx % GENRE_BAR_COLORS.length],
+                    }}
+                  />
+                ))}
+              </div>
+
+              {/* 2-Column Passport Stamps Grid */}
+              <div className="grid grid-cols-2 gap-2.5">
+                {genrePassport.stamps.map((item, idx) => {
+                  const color = GENRE_BAR_COLORS[idx % GENRE_BAR_COLORS.length];
+                  return (
+                    <div
+                      key={item.genre}
+                      className="relative overflow-hidden rounded-2xl border border-white/[0.08] p-3.5"
+                      style={{
+                        background: `radial-gradient(circle at 95% 8%, ${color}24 0%, transparent 62%), #131218`,
+                      }}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div
+                          className="flex h-9 w-9 items-center justify-center rounded-full border border-dashed"
+                          style={{
+                            borderColor: `${color}99`,
+                            backgroundColor: `${color}14`,
+                          }}
+                        >
+                          <span
+                            className="font-meta text-[11px] font-bold tracking-wider"
+                            style={{ color }}
+                          >
+                            {item.code}
+                          </span>
+                        </div>
+                        <span
+                          className="font-meta text-[11px] font-semibold"
+                          style={{ color }}
+                        >
+                          {item.sharePct}%
+                        </span>
+                      </div>
+
+                      <p className="font-display mt-3 truncate text-[15px] leading-snug text-[#f5f2eb]">
+                        {item.genre}
+                      </p>
+                      <p className="font-meta mt-0.5 text-[11px] text-[#7c766e]">
+                        {item.count} {item.count === 1 ? 'spin' : 'spins'}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Milestones */}
+          <section className="space-y-3 border-t border-white/[0.08] pt-5">
+            <h2 className="font-meta flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.14em] text-[#7c766e]">
+              <Award className="h-3.5 w-3.5 text-[#e8a838]" />
+              Milestones
+            </h2>
+            <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
+              {streak.milestones.map((m) => (
+                <div
+                  key={m.id}
+                  className={`w-36 shrink-0 rounded-2xl border p-3 ${
+                    m.unlocked
+                      ? 'border-[#e8a838]/35 bg-[#e8a838]/[0.08]'
+                      : 'border-white/[0.07] bg-white/[0.02] opacity-50'
+                  }`}
+                >
+                  <p className="text-xs font-semibold text-[#f5f2eb]">{m.label}</p>
+                  <p className="mt-0.5 text-[11px] leading-snug text-[#7c766e]">
+                    {m.description}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      ) : (
+        /* Hairline-Divided Listening Journal Feed */
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              {[0, 4, 5].map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setMinRating(r)}
+                  className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                    minRating === r
+                      ? 'border-[#e8a838] bg-[#e8a838]/15 text-[#f3ca7c]'
+                      : 'border-white/[0.12] text-[#7c766e] hover:text-[#c7c0b6]'
+                  }`}
+                >
+                  {r === 0 ? 'All' : `${r}★+`}
+                </button>
+              ))}
+            </div>
+
+            {selectedDate && (
+              <button
+                type="button"
+                onClick={() => setSelectedDate(null)}
+                className="font-meta inline-flex items-center gap-1 rounded-full border border-[#e8a838]/40 bg-[#e8a838]/10 px-2.5 py-1 text-[11px] text-[#e8a838]"
+              >
+                {formatReadableDate(selectedDate)}
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+
+          {filteredLogs.length === 0 ? (
+            <div className="border-t border-white/[0.08] py-10 text-center text-sm text-[#7c766e]">
+              {logs.length === 0
+                ? 'Log your first album spin on the Today tab to start your journal.'
+                : 'No logged albums match this filter.'}
+            </div>
+          ) : (
+            <div className="divide-y divide-white/[0.08]">
+              {filteredLogs.map((log) => (
+                <article key={log.id} className="py-4">
+                  <div className="flex items-start gap-3.5">
+                    {log.albumImageUrl ? (
+                      <img
+                        src={log.albumImageUrl}
+                        alt={log.albumName}
+                        className="h-14 w-14 shrink-0 rounded-2xl object-cover ring-1 ring-white/[0.10]"
+                      />
+                    ) : (
+                      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white/[0.05]">
+                        <Disc3 className="h-6 w-6 text-[#7c766e]" />
+                      </div>
+                    )}
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="font-display truncate text-lg leading-tight text-[#f5f2eb]">
+                            {log.albumName}
+                          </h3>
+                          <p className="mt-0.5 truncate text-xs text-[#c7c0b6]">
+                            {log.artistName}
+                          </p>
+                        </div>
+
+                        {confirmDeleteId === log.id ? (
+                          <div className="flex shrink-0 items-center gap-1 rounded-full border border-red-500/35 bg-red-500/15 px-2 py-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="px-1.5 py-0.5 text-[10px] text-[#c7c0b6]"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmDeleteId(null);
+                                onDeleteLog(log.id);
+                              }}
+                              className="rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-semibold text-white"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(log.id)}
+                            title="Delete log"
+                            className="rounded-full p-1 text-[#7c766e] transition hover:bg-red-500/10 hover:text-red-400"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <div className="flex items-center gap-0.5">
+                          {[1, 2, 3, 4, 5].map((s) => (
+                            <Star
+                              key={s}
+                              className={`h-3 w-3 ${
+                                s <= log.rating
+                                  ? 'fill-[#e8a838] text-[#e8a838]'
+                                  : 'text-white/15'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <span className="font-meta text-[11px] text-[#7c766e]">
+                          {formatReadableDate(log.date)}
+                        </span>
+                        {log.isBonus && (
+                          <span className="font-meta rounded-full bg-[#e8a838]/15 px-2 py-0.5 text-[10px] font-medium text-[#e8a838]">
+                            Bonus
+                          </span>
+                        )}
+                      </div>
+
+                      {log.favoriteTrack && (
+                        <p className="mt-2 flex items-center gap-1.5 text-xs text-[#f5f2eb]">
+                          <Music2 className="h-3.5 w-3.5 shrink-0 text-[#e8a838]" />
+                          <span className="truncate">{log.favoriteTrack}</span>
+                        </p>
+                      )}
+
+                      {log.notes && (
+                        <p className="mt-1.5 text-xs leading-relaxed text-[#7c766e]">
+                          {log.notes}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

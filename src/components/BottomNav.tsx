@@ -5,50 +5,48 @@ export type TabId = 'today' | 'artists' | 'history' | 'settings';
 interface BottomNavProps {
   activeTab: TabId;
   onSelect: (tab: TabId) => void;
-  artistCount: number;
+  artistCount?: number;
 }
 
-const TABS: Array<{ id: TabId; label: string; icon: typeof Disc3 }> = [
-  { id: 'today', label: 'Today', icon: Disc3 },
-  { id: 'artists', label: 'Artists', icon: Users },
-  { id: 'history', label: 'Streaks', icon: Flame },
-  { id: 'settings', label: 'Settings', icon: Settings },
+const TABS: Array<{ id: TabId; label: string; icon: typeof Disc3; accent: string }> = [
+  { id: 'today', label: 'Today', icon: Disc3, accent: '#eb6b47' },
+  { id: 'artists', label: 'Artists', icon: Users, accent: '#6a97ff' },
+  { id: 'history', label: 'Streaks', icon: Flame, accent: '#e8a838' },
+  { id: 'settings', label: 'Settings', icon: Settings, accent: '#4ade80' },
 ];
 
-export function BottomNav({ activeTab, onSelect, artistCount }: BottomNavProps) {
+export function BottomNav({ activeTab, onSelect }: BottomNavProps) {
   return (
     <nav
       aria-label="Primary Navigation"
-      className="fixed bottom-0 inset-x-0 z-40 border-t border-white/10 bg-[#0b0b0f]/90 backdrop-blur-xl nav-safe-pb"
+      className="fixed bottom-0 inset-x-0 z-40 border-t border-white/[0.08] bg-[#0f0e14]/92 backdrop-blur-xl nav-safe-pb"
     >
-      <div className="mx-auto flex max-w-md items-center justify-around px-2 pt-2">
-        {TABS.map(({ id, label, icon: Icon }) => {
+      <div className="mx-auto grid max-w-md grid-cols-4">
+        {TABS.map(({ id, label, icon: Icon, accent }) => {
           const active = activeTab === id;
           return (
             <button
               key={id}
               type="button"
               onClick={() => onSelect(id)}
-              className={`relative flex flex-col items-center gap-1 rounded-xl px-4 py-1.5 text-[11px] font-medium transition-colors ${
-                active ? 'text-amber-300' : 'text-zinc-500 hover:text-zinc-300'
-              }`}
+              className="relative flex flex-col items-center gap-1 pt-2.5 pb-1.5 text-[11px] font-medium transition-opacity"
             >
-              <div className="relative">
-                <Icon
-                  className={`h-5 w-5 transition-transform duration-200 ${
-                    active ? 'scale-110 stroke-[2.2]' : 'stroke-[1.75]'
-                  }`}
-                />
-                {id === 'artists' && artistCount > 0 && (
-                  <span className="font-mono-num absolute -right-2.5 -top-1.5 rounded-full bg-zinc-800 px-1.5 py-0.2 text-[9px] text-zinc-300 ring-1 ring-white/10">
-                    {artistCount}
-                  </span>
-                )}
-              </div>
-              <span>{label}</span>
               {active && (
-                <span className="absolute -bottom-0.5 h-1 w-5 rounded-full bg-amber-400" />
+                <span
+                  className="absolute top-0 inset-x-4 h-[2.5px] rounded-b-full"
+                  style={{ backgroundColor: accent }}
+                />
               )}
+              <Icon
+                className="h-[18px] w-[18px] transition-opacity duration-200"
+                style={{
+                  color: accent,
+                  fill: id === 'history' && active ? `${accent}33` : 'none',
+                  opacity: active ? 1 : 0.55,
+                  strokeWidth: active ? 2.1 : 1.7,
+                }}
+              />
+              <span style={{ color: active ? accent : '#7c766e' }}>{label}</span>
             </button>
           );
         })}

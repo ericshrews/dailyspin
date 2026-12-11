@@ -1,14 +1,13 @@
 import { useMemo, useState } from 'react';
 import {
   Check,
+  ChevronRight,
   ClipboardPaste,
   Disc3,
   Download,
   Loader2,
   Plus,
-  RefreshCw,
   Search,
-  Trash2,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -58,7 +57,6 @@ export function ArtistsPage({
   const [importing, setImporting] = useState(false);
   const [importCandidates, setImportCandidates] = useState<Artist[] | null>(null);
   const [busyArtistId, setBusyArtistId] = useState<string | null>(null);
-  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [selectedArtistId, setSelectedArtistId] = useState<string | null>(null);
   const [artistSort, setArtistSort] = useState<'recent' | 'alpha'>(() =>
@@ -175,9 +173,7 @@ export function ArtistsPage({
         const found = await searchLiveArtists(name);
         const lower = name.toLowerCase();
         const best =
-          found.find((a) => a.name.toLowerCase() === lower) ??
-          found[0] ??
-          null;
+          found.find((a) => a.name.toLowerCase() === lower) ?? found[0] ?? null;
         const already = best ? isArtistAdded(best) : false;
         rows.push({
           query: name,
@@ -253,13 +249,14 @@ export function ArtistsPage({
   };
 
   return (
-    <div className="mx-auto max-w-md space-y-5 px-4 pt-4">
+    <div className="mx-auto max-w-md space-y-5 px-5 pt-4">
+      {/* Header */}
       <div className="flex items-end justify-between gap-2">
         <div>
-          <p className="font-mono-num text-[10px] font-medium uppercase tracking-[0.18em] text-zinc-500">
+          <p className="font-meta text-[11px] font-medium uppercase tracking-[0.16em] text-[#7c766e]">
             Your Crate
           </p>
-          <h1 className="font-display text-3xl text-zinc-100">Artists</h1>
+          <h1 className="font-display text-[30px] leading-tight text-[#f5f2eb]">Artists</h1>
         </div>
         <div className="flex items-center gap-1.5">
           <button
@@ -268,17 +265,17 @@ export function ArtistsPage({
               setShowPasteBox((v) => !v);
               setBulkMatches(null);
             }}
-            className="flex items-center gap-1.5 rounded-full bg-amber-400/15 px-3 py-1.5 text-xs font-semibold text-amber-200 ring-1 ring-amber-400/35 transition hover:bg-amber-400/25"
+            className="flex items-center gap-1.5 rounded-full border border-white/[0.14] px-3 py-1.5 text-xs font-medium text-[#f5f2eb] transition hover:bg-white/[0.06]"
           >
             <ClipboardPaste className="h-3.5 w-3.5" />
-            Paste List
+            Paste
           </button>
           {isLiveSpotify ? (
             <button
               type="button"
               onClick={handleLoadSpotifyImport}
               disabled={importing}
-              className="flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/30 transition hover:bg-emerald-500/25 disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded-full bg-[#1DB954] px-3.5 py-1.5 text-xs font-semibold text-[#09080c] transition hover:brightness-105 disabled:opacity-50"
             >
               {importing ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -291,9 +288,9 @@ export function ArtistsPage({
             <button
               type="button"
               onClick={onGoToSettings}
-              className="rounded-full bg-white/[0.06] px-3 py-1.5 text-[11px] font-medium text-zinc-300 ring-1 ring-white/10 hover:bg-white/10"
+              className="rounded-full bg-[#1DB954] px-3.5 py-1.5 text-xs font-semibold text-[#09080c] transition hover:brightness-105"
             >
-              Connect →
+              Spotify
             </button>
           )}
         </div>
@@ -301,11 +298,11 @@ export function ArtistsPage({
 
       {/* Bulk Paste Artist List Panel */}
       {showPasteBox && (
-        <section className="space-y-3 rounded-3xl border border-amber-400/30 bg-[#14131c] p-4 shadow-xl">
+        <section className="space-y-3 rounded-2xl border border-[#6a97ff]/30 bg-[#131218] p-4 shadow-xl">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-amber-200">Paste a List of Artists</h2>
-              <p className="mt-0.5 text-xs text-zinc-400">
+              <h2 className="text-sm font-semibold text-[#f5f2eb]">Paste a List of Artists</h2>
+              <p className="mt-0.5 text-xs text-[#7c766e]">
                 One artist per line or comma-separated — paste 40+ straight from Notes.
               </p>
             </div>
@@ -315,7 +312,7 @@ export function ArtistsPage({
                 setShowPasteBox(false);
                 setBulkMatches(null);
               }}
-              className="rounded-full p-1 text-zinc-400 hover:bg-white/10 hover:text-zinc-200"
+              className="rounded-full p-1 text-[#7c766e] hover:bg-white/10 hover:text-[#f5f2eb]"
               aria-label="Close paste panel"
             >
               <X className="h-4 w-4" />
@@ -327,11 +324,11 @@ export function ArtistsPage({
             value={pasteText}
             onChange={(e) => setPasteText(e.target.value)}
             placeholder={'Radiohead\nKhruangbin\nKendrick Lamar\nFKA twigs'}
-            className="w-full resize-none rounded-2xl border border-white/10 bg-[#0b0a10] p-3 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-400/50 focus:outline-none"
+            className="w-full resize-none rounded-2xl border border-white/[0.12] bg-[#09080c] p-3 text-sm text-[#f5f2eb] placeholder:text-[#7c766e] focus:border-[#6a97ff]/60 focus:outline-none"
           />
 
           {bulkStatus && (
-            <div className="flex items-center gap-2 text-xs text-amber-300">
+            <div className="flex items-center gap-2 text-xs text-[#6a97ff]">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               <span>{bulkStatus}</span>
             </div>
@@ -342,19 +339,23 @@ export function ArtistsPage({
               type="button"
               disabled={bulkMatching || !pasteText.trim()}
               onClick={handleBulkLookup}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-300 to-orange-500 py-2.5 text-xs font-bold text-zinc-950 disabled:opacity-40"
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-[#6a97ff] py-2.5 text-xs font-semibold text-[#09080c] transition hover:brightness-105 disabled:opacity-40"
             >
-              {bulkMatching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+              {bulkMatching ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Search className="h-4 w-4" />
+              )}
               {bulkMatching ? 'Finding Artists…' : 'Find Artists'}
             </button>
           ) : (
             <div className="space-y-2.5">
-              <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
+              <div className="max-h-52 divide-y divide-white/[0.06] overflow-y-auto pr-1">
                 {bulkMatches.map((row, idx) => (
                   <label
                     key={`${row.query}-${idx}`}
-                    className={`flex items-center justify-between gap-2.5 rounded-xl p-2.5 text-xs ${
-                      row.match ? 'bg-black/30' : 'bg-red-500/10 text-red-200'
+                    className={`flex items-center justify-between gap-2.5 py-2.5 text-xs ${
+                      row.match ? '' : 'text-red-300'
                     }`}
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
@@ -371,27 +372,27 @@ export function ArtistsPage({
                                 : null,
                             )
                           }
-                          className="h-4 w-4 shrink-0 accent-amber-400"
+                          className="h-4 w-4 shrink-0 accent-[#6a97ff]"
                         />
                       )}
                       {row.match?.imageUrl && (
                         <img
                           src={row.match.imageUrl}
                           alt={row.match.name}
-                          className="h-8 w-8 shrink-0 rounded-lg object-cover"
+                          className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-white/[0.08]"
                         />
                       )}
                       <div className="min-w-0">
-                        <p className="truncate font-semibold text-zinc-100">
+                        <p className="truncate font-semibold text-[#f5f2eb]">
                           {row.match ? row.match.name : row.query}
                         </p>
-                        <p className="truncate text-[11px] text-zinc-400">
+                        <p className="truncate text-[11px] text-[#7c766e]">
                           {row.alreadyAdded
                             ? 'Already in your crate'
                             : row.match
                               ? row.match.genres.length > 0 &&
                                 row.match.genres[0].toLowerCase() !== 'music'
-                                ? row.match.genres.slice(0, 2).map(capitalizeGenre).join(' • ')
+                                ? row.match.genres.slice(0, 2).map(capitalizeGenre).join(' · ')
                                 : 'Ready to sync'
                               : 'No artist match found'}
                         </p>
@@ -405,7 +406,7 @@ export function ArtistsPage({
                 <button
                   type="button"
                   onClick={() => setBulkMatches(null)}
-                  className="rounded-xl bg-white/[0.06] px-3.5 py-2.5 text-xs font-medium text-zinc-300"
+                  className="rounded-full border border-white/[0.14] px-4 py-2 text-xs font-medium text-[#c7c0b6]"
                 >
                   Edit List
                 </button>
@@ -413,7 +414,7 @@ export function ArtistsPage({
                   type="button"
                   disabled={bulkAdding || !bulkMatches.some((r) => r.selected)}
                   onClick={handleConfirmBulkAdd}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-300 to-orange-500 py-2.5 text-xs font-bold text-zinc-950 disabled:opacity-40"
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-[#6a97ff] py-2 text-xs font-semibold text-[#09080c] disabled:opacity-40"
                 >
                   {bulkAdding ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -429,20 +430,20 @@ export function ArtistsPage({
         </section>
       )}
 
-      {/* Search Bar */}
+      {/* Quiet Search Input */}
       <form onSubmit={handleArtistSearch} className="relative">
-        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+        <Search className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-[#7c766e]" />
         <input
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search any artist…"
-          className="w-full rounded-2xl border border-white/10 bg-[#14141b] py-3 pl-10 pr-20 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400/50 focus:outline-none"
+          className="w-full rounded-full border border-white/[0.12] bg-[#131218] py-2.5 pr-20 pl-10 text-sm text-[#f5f2eb] placeholder:text-[#7c766e] focus:border-[#6a97ff]/60 focus:outline-none"
         />
         <button
           type="submit"
           disabled={searching || !query.trim()}
-          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-semibold text-zinc-950 disabled:opacity-40"
+          className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-full bg-[#6a97ff] px-3.5 py-1.5 text-xs font-semibold text-[#09080c] transition hover:brightness-105 disabled:opacity-35"
         >
           {searching ? '…' : 'Search'}
         </button>
@@ -456,52 +457,56 @@ export function ArtistsPage({
 
       {/* Spotify Bulk Import Drawer */}
       {importCandidates && (
-        <div className="rounded-2xl border border-emerald-500/25 bg-[#131817] p-4">
+        <div className="rounded-2xl border border-[#1DB954]/30 bg-[#131218] p-4">
           <div className="mb-3 flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-semibold text-emerald-200">
+              <h2 className="text-sm font-semibold text-[#4ade80]">
                 Your Top &amp; Followed Spotify Artists
               </h2>
-              <p className="text-[11px] text-zinc-400">
-                Tap + to add artists and sync their studio albums.
+              <p className="text-[11px] text-[#7c766e]">
+                Tap Add to sync an artist&apos;s studio albums.
               </p>
             </div>
             <button
               type="button"
               onClick={() => setImportCandidates(null)}
-              className="text-xs text-zinc-400 hover:text-zinc-200"
+              className="text-xs font-medium text-[#c7c0b6] hover:text-[#f5f2eb]"
             >
               Done
             </button>
           </div>
           {importCandidates.length === 0 ? (
-            <p className="text-xs text-zinc-400">No followed or top artists returned by Spotify.</p>
+            <p className="text-xs text-[#7c766e]">
+              No followed or top artists returned by Spotify.
+            </p>
           ) : (
-            <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
+            <div className="max-h-64 divide-y divide-white/[0.06] overflow-y-auto pr-1">
               {importCandidates.map((artist) => {
                 const alreadyAdded = isArtistAdded(artist);
                 const busy = busyArtistId === artist.id;
                 return (
                   <div
                     key={artist.id}
-                    className="flex items-center justify-between gap-3 rounded-xl bg-black/30 p-2.5"
+                    className="flex items-center justify-between gap-3 py-2.5"
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       {artist.imageUrl ? (
                         <img
                           src={artist.imageUrl}
                           alt={artist.name}
-                          className="h-9 w-9 rounded-full object-cover"
+                          className="h-9 w-9 rounded-full object-cover ring-1 ring-white/[0.08]"
                         />
                       ) : (
-                        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-800 text-xs font-bold text-zinc-400">
+                        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-xs font-bold text-[#c7c0b6]">
                           {artist.name[0]}
                         </div>
                       )}
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-zinc-100">{artist.name}</p>
-                        <p className="truncate text-[11px] text-zinc-500">
-                          {artist.genres.slice(0, 2).map(capitalizeGenre).join(' • ')}
+                        <p className="truncate text-sm font-medium text-[#f5f2eb]">
+                          {artist.name}
+                        </p>
+                        <p className="truncate text-[11px] text-[#7c766e]">
+                          {artist.genres.slice(0, 2).map(capitalizeGenre).join(' · ')}
                         </p>
                       </div>
                     </div>
@@ -509,10 +514,10 @@ export function ArtistsPage({
                       type="button"
                       disabled={alreadyAdded || busy}
                       onClick={() => handleAdd(artist)}
-                      className={`flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold ${
+                      className={`flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold ${
                         alreadyAdded
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : 'bg-amber-400 text-zinc-950'
+                          ? 'bg-[#4ade80]/15 text-[#4ade80]'
+                          : 'bg-[#f5f2eb] text-[#09080c]'
                       }`}
                     >
                       {busy ? (
@@ -537,78 +542,82 @@ export function ArtistsPage({
 
       {/* Search Results */}
       {searchResults.length > 0 && (
-        <section className="space-y-2">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+        <section className="space-y-1">
+          <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
+            <h2 className="font-meta text-[11px] font-medium uppercase tracking-[0.14em] text-[#7c766e]">
               Search Results
             </h2>
             <button
               type="button"
               onClick={() => setSearchResults([])}
-              className="text-xs text-zinc-500 hover:text-zinc-300"
+              className="text-xs text-[#7c766e] hover:text-[#f5f2eb]"
             >
               Clear
             </button>
           </div>
-          {searchResults.map((artist) => {
-            const alreadyAdded = isArtistAdded(artist);
-            const busy = busyArtistId === artist.id;
-            return (
-              <div
-                key={artist.id}
-                className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#14141b] p-3"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  {artist.imageUrl ? (
-                    <img
-                      src={artist.imageUrl}
-                      alt={artist.name}
-                      className="h-11 w-11 rounded-full object-cover ring-1 ring-white/10"
-                    />
-                  ) : (
-                    <div className="flex h-11 w-11 items-center justify-center rounded-full bg-zinc-800 text-sm font-semibold text-zinc-300">
-                      {artist.name[0]}
-                    </div>
-                  )}
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-zinc-100">{artist.name}</p>
-                    <p className="truncate text-xs text-zinc-500">
-                      {artist.genres.slice(0, 2).map(capitalizeGenre).join(' • ')}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  disabled={alreadyAdded || busy}
-                  onClick={() => handleAdd(artist)}
-                  className={`flex shrink-0 items-center gap-1 rounded-xl px-3 py-2 text-xs font-semibold transition ${
-                    alreadyAdded
-                      ? 'bg-emerald-500/15 text-emerald-300'
-                      : 'bg-amber-400 text-zinc-950 hover:brightness-105'
-                  }`}
+          <div className="divide-y divide-white/[0.07]">
+            {searchResults.map((artist) => {
+              const alreadyAdded = isArtistAdded(artist);
+              const busy = busyArtistId === artist.id;
+              return (
+                <div
+                  key={artist.id}
+                  className="flex items-center justify-between gap-3 py-3"
                 >
-                  {busy ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : alreadyAdded ? (
-                    <>
-                      <Check className="h-3.5 w-3.5" /> Added
-                    </>
-                  ) : (
-                    <>
-                      <UserPlus className="h-3.5 w-3.5" /> Add
-                    </>
-                  )}
-                </button>
-              </div>
-            );
-          })}
+                  <div className="flex min-w-0 items-center gap-3">
+                    {artist.imageUrl ? (
+                      <img
+                        src={artist.imageUrl}
+                        alt={artist.name}
+                        className="h-11 w-11 rounded-full object-cover ring-1 ring-white/[0.10]"
+                      />
+                    ) : (
+                      <div className="flex h-11 w-11 items-center justify-center rounded-full bg-white/[0.06] text-sm font-semibold text-[#c7c0b6]">
+                        {artist.name[0]}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-[#f5f2eb]">
+                        {artist.name}
+                      </p>
+                      <p className="truncate text-xs text-[#7c766e]">
+                        {artist.genres.slice(0, 2).map(capitalizeGenre).join(' · ')}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={alreadyAdded || busy}
+                    onClick={() => handleAdd(artist)}
+                    className={`flex shrink-0 items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                      alreadyAdded
+                        ? 'bg-[#4ade80]/15 text-[#4ade80]'
+                        : 'bg-[#f5f2eb] text-[#09080c] hover:bg-white'
+                    }`}
+                  >
+                    {busy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : alreadyAdded ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" /> Added
+                      </>
+                    ) : (
+                      <>
+                        <UserPlus className="h-3.5 w-3.5" /> Add
+                      </>
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         </section>
       )}
 
       {/* Demo Catalog Suggestions */}
       {!isLiveSpotify && demoAvailable.length > 0 && (
         <section className="space-y-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+          <h2 className="font-meta text-[11px] font-medium uppercase tracking-[0.14em] text-[#7c766e]">
             Add from Demo Crate
           </h2>
           <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
@@ -617,9 +626,9 @@ export function ArtistsPage({
                 key={artist.id}
                 type="button"
                 onClick={() => handleAdd(artist)}
-                className="flex shrink-0 items-center gap-2 rounded-full border border-white/10 bg-[#14141b] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-amber-400/40 hover:bg-white/[0.06]"
+                className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-[#c7c0b6] transition hover:border-[#6a97ff]/50 hover:text-[#f5f2eb]"
               >
-                <Plus className="h-3.5 w-3.5 text-amber-400" />
+                <Plus className="h-3.5 w-3.5 text-[#6a97ff]" />
                 <span>{artist.name}</span>
               </button>
             ))}
@@ -627,28 +636,26 @@ export function ArtistsPage({
         </section>
       )}
 
-      {/* Active Roster */}
-      <section className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-              Active Roster ({artists.length})
-            </h2>
-            <span className="font-mono-num text-[11px] text-zinc-500">
-              • {albums.filter((a) => a.status === 'unheard').length} unheard
+      {/* Open Hairline-Divided Active Roster */}
+      <section>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2.5">
+          <div className="flex items-center gap-1.5">
+            <span className="font-meta text-[11px] font-medium uppercase tracking-[0.14em] text-[#7c766e]">
+              {artists.length} {artists.length === 1 ? 'Artist' : 'Artists'} ·{' '}
+              {albums.filter((a) => a.status === 'unheard').length} Unheard
             </span>
           </div>
 
           {artists.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div className="flex items-center rounded-full bg-white/[0.05] p-0.5 text-[11px] ring-1 ring-white/10">
+            <div className="flex flex-wrap items-center gap-2.5 text-xs">
+              <div className="flex items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => handleSetSort('recent')}
-                  className={`rounded-full px-2 py-0.5 font-medium transition ${
+                  className={`transition ${
                     artistSort === 'recent'
-                      ? 'bg-amber-400 text-zinc-950 font-semibold'
-                      : 'text-zinc-400 hover:text-zinc-200'
+                      ? 'font-semibold text-[#f5f2eb]'
+                      : 'text-[#7c766e] hover:text-[#c7c0b6]'
                   }`}
                 >
                   Recent
@@ -656,30 +663,32 @@ export function ArtistsPage({
                 <button
                   type="button"
                   onClick={() => handleSetSort('alpha')}
-                  className={`rounded-full px-2 py-0.5 font-medium transition ${
+                  className={`transition ${
                     artistSort === 'alpha'
-                      ? 'bg-amber-400 text-zinc-950 font-semibold'
-                      : 'text-zinc-400 hover:text-zinc-200'
+                      ? 'font-semibold text-[#f5f2eb]'
+                      : 'text-[#7c766e] hover:text-[#c7c0b6]'
                   }`}
                 >
                   A–Z
                 </button>
               </div>
+
               {isLiveSpotify && artists.some((a) => a.source === 'demo') && (
                 <button
                   type="button"
                   onClick={onClearDemoArtists}
-                  className="rounded-full bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-zinc-300 ring-1 ring-white/10 hover:bg-white/10"
+                  className="rounded-full border border-white/[0.12] px-2.5 py-0.5 text-[11px] text-[#c7c0b6] hover:bg-white/[0.06]"
                 >
                   Remove Demo
                 </button>
               )}
+
               {confirmClearAll ? (
                 <div className="flex items-center gap-1 rounded-full border border-red-500/40 bg-red-500/15 px-2 py-0.5">
                   <button
                     type="button"
                     onClick={() => setConfirmClearAll(false)}
-                    className="px-1.5 py-0.5 text-[11px] text-zinc-300"
+                    className="px-1.5 py-0.5 text-[11px] text-[#c7c0b6]"
                   >
                     Cancel
                   </button>
@@ -691,14 +700,14 @@ export function ArtistsPage({
                     }}
                     className="rounded-full bg-red-500 px-2.5 py-0.5 text-[11px] font-semibold text-white"
                   >
-                    Confirm Clear
+                    Confirm
                   </button>
                 </div>
               ) : (
                 <button
                   type="button"
                   onClick={() => setConfirmClearAll(true)}
-                  className="rounded-full border border-red-500/25 bg-red-500/10 px-2.5 py-1 text-[11px] font-medium text-red-300 hover:bg-red-500/20"
+                  className="text-[11px] text-red-400/80 transition hover:text-red-300"
                 >
                   Clear All
                 </button>
@@ -708,168 +717,126 @@ export function ArtistsPage({
         </div>
 
         {sortedArtists.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-white/10 p-6 text-center text-sm text-zinc-500">
+          <div className="border-b border-white/[0.08] py-10 text-center text-sm text-[#7c766e]">
             No artists in your crate yet. Paste a list or search above to add your first artist.
           </div>
         ) : (
-          sortedArtists.map((artist) => {
-            const artistAlbums = albums.filter((a) => a.artistId === artist.id);
-            const heardAlbums = artistAlbums.filter(
-              (a) => a.status === 'listened' || a.status === 'already_heard',
-            );
-            const heardCount = heardAlbums.length;
-            const totalCount = artistAlbums.length;
-            const pct = totalCount > 0 ? Math.round((heardCount / totalCount) * 100) : 0;
-            const busy = busyArtistId === artist.id;
-            const exploredLabel = formatExploredLabel(artistAlbums);
+          <div className="divide-y divide-white/[0.08]">
+            {sortedArtists.map((artist) => {
+              const artistAlbums = albums.filter((a) => a.artistId === artist.id);
+              const heardAlbums = artistAlbums.filter(
+                (a) => a.status === 'listened' || a.status === 'already_heard',
+              );
+              const heardCount = heardAlbums.length;
+              const totalCount = artistAlbums.length;
+              const pct = totalCount > 0 ? Math.round((heardCount / totalCount) * 100) : 0;
+              const exploredLabel = formatExploredLabel(artistAlbums);
 
-            return (
-              <div
-                key={artist.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => setSelectedArtistId(artist.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setSelectedArtistId(artist.id);
-                  }
-                }}
-                className="cursor-pointer rounded-2xl border border-white/[0.08] bg-[#14141b] p-3.5 transition hover:border-amber-400/30 active:scale-[0.99]"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-3">
-                    {artist.imageUrl ? (
-                      <img
-                        src={artist.imageUrl}
-                        alt={artist.name}
-                        className="h-12 w-12 rounded-xl object-cover ring-1 ring-white/10"
-                      />
-                    ) : (
-                      <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-zinc-800 text-base font-semibold text-zinc-300">
-                        {artist.name[0]}
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <h3 className="truncate text-sm font-semibold text-zinc-100">{artist.name}</h3>
-                      <p className="truncate text-xs text-zinc-500">
-                        {artist.genres.slice(0, 2).map(capitalizeGenre).join(' • ')}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div
-                    className="flex shrink-0 items-center gap-1"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {confirmRemoveId === artist.id ? (
-                      <div className="flex items-center gap-1 rounded-xl border border-red-500/35 bg-red-500/15 px-2 py-1">
-                        <button
-                          type="button"
-                          onClick={() => setConfirmRemoveId(null)}
-                          className="rounded-lg px-2 py-1 text-[11px] font-medium text-zinc-300 hover:bg-white/10"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            setConfirmRemoveId(null);
-                            await onRemoveArtist(artist.id);
-                          }}
-                          className="rounded-lg bg-red-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-400"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    ) : (
-                      <>
-                        {artist.source === 'spotify' && (
-                          <button
-                            type="button"
-                            onClick={() => handleSync(artist)}
-                            disabled={busy}
-                            title="Sync discography"
-                            className="rounded-xl p-2 text-zinc-400 transition hover:bg-white/[0.06] hover:text-zinc-200 disabled:opacity-50"
-                          >
-                            <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setConfirmRemoveId(artist.id)}
-                          title="Remove artist"
-                          className="rounded-xl p-2 text-zinc-500 transition hover:bg-red-500/10 hover:text-red-400"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {/* Discography Progress */}
-                <div className="mt-3">
-                  <div className="mb-1.5 flex items-center justify-between text-[11px]">
-                    <span className="text-zinc-500">{exploredLabel}</span>
-                    <span className="font-mono-num text-zinc-300">
-                      {heardCount} / {totalCount}
-                    </span>
-                  </div>
-
-                  {heardAlbums.length > 0 && (
-                    <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                      {heardAlbums.slice(0, 9).map((alb) => (
-                        <div
-                          key={alb.id}
-                          title={alb.name}
-                          className="h-6 w-6 overflow-hidden rounded-md ring-1 ring-amber-400/45"
-                        >
-                          {alb.imageUrl ? (
-                            <img
-                              src={alb.imageUrl}
-                              alt={alb.name}
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center bg-zinc-800">
-                              <Disc3 className="h-3.5 w-3.5 text-amber-300" />
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                      {heardAlbums.length > 9 && (
-                        <span className="font-mono-num rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-zinc-400">
-                          +{heardAlbums.length - 9}
-                        </span>
-                      )}
+              return (
+                <button
+                  key={artist.id}
+                  type="button"
+                  onClick={() => setSelectedArtistId(artist.id)}
+                  className="group flex w-full items-start gap-3.5 py-3.5 text-left transition hover:bg-white/[0.02]"
+                >
+                  {artist.imageUrl ? (
+                    <img
+                      src={artist.imageUrl}
+                      alt={artist.name}
+                      className="mt-0.5 h-12 w-12 shrink-0 rounded-full object-cover ring-1 ring-white/[0.12]"
+                    />
+                  ) : (
+                    <div className="mt-0.5 flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-base font-semibold text-[#c7c0b6]">
+                      {artist.name[0]}
                     </div>
                   )}
 
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all duration-500"
-                      style={{ width: `${pct}%` }}
-                    />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h3 className="truncate text-[15px] font-semibold text-[#f5f2eb] group-hover:text-white">
+                        {artist.name}
+                      </h3>
+                      <span className="font-meta shrink-0 text-xs text-[#7c766e]">
+                        {heardCount}/{totalCount}
+                      </span>
+                    </div>
+                    {artist.genres.length > 0 && (
+                      <p className="mt-0.5 truncate text-xs text-[#7c766e]">
+                        {artist.genres.slice(0, 2).map(capitalizeGenre).join(' · ')}
+                      </p>
+                    )}
+
+                    {/* Mini Listened Cover Icons + Explored Label */}
+                    {heardAlbums.length > 0 && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1">
+                        {heardAlbums.slice(0, 8).map((alb) => (
+                          <div
+                            key={alb.id}
+                            title={alb.name}
+                            className="h-5 w-5 overflow-hidden rounded-[6px] ring-1 ring-white/[0.08]"
+                          >
+                            {alb.imageUrl ? (
+                              <img
+                                src={alb.imageUrl}
+                                alt={alb.name}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center bg-white/[0.06]">
+                                <Disc3 className="h-3 w-3 text-[#7c766e]" />
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                        {heardAlbums.length > 8 && (
+                          <span className="font-meta text-[10px] text-[#7c766e]">
+                            +{heardAlbums.length - 8}
+                          </span>
+                        )}
+                        <span className="font-meta ml-1 text-[10px] text-[#7c766e]">
+                          {exploredLabel}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Cobalt Progress Bar */}
+                    <div className="mt-2 h-[4px] w-full overflow-hidden rounded-full bg-white/[0.07]">
+                      <div
+                        className="h-full rounded-full bg-[#6a97ff] transition-all duration-500"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
                   </div>
-                </div>
-              </div>
-            );
-          })
+
+                  <ChevronRight className="h-4 w-4 shrink-0 self-center text-[#7c766e]/70 transition group-hover:translate-x-0.5 group-hover:text-[#c7c0b6]" />
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {sortedArtists.length > 0 && (
+          <p className="pt-3 text-center text-xs text-[#7c766e]">
+            Tap any artist for discography breakdown, Sync &amp; Remove
+          </p>
         )}
       </section>
 
-      {selectedArtistId && (() => {
-        const activeArtist = artists.find((a) => a.id === selectedArtistId);
-        if (!activeArtist) return null;
-        return (
-          <ArtistDetailModal
-            artist={activeArtist}
-            albums={albums.filter((a) => a.artistId === activeArtist.id)}
-            onClose={() => setSelectedArtistId(null)}
-          />
-        );
-      })()}
+      {selectedArtistId &&
+        (() => {
+          const activeArtist = artists.find((a) => a.id === selectedArtistId);
+          if (!activeArtist) return null;
+          return (
+            <ArtistDetailModal
+              artist={activeArtist}
+              albums={albums.filter((a) => a.artistId === activeArtist.id)}
+              busy={busyArtistId === activeArtist.id}
+              onSync={handleSync}
+              onRemove={onRemoveArtist}
+              onClose={() => setSelectedArtistId(null)}
+            />
+          );
+        })()}
     </div>
   );
 }

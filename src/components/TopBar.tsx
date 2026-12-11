@@ -1,63 +1,57 @@
 import { Flame, Snowflake } from 'lucide-react';
+import { parseLocalDateKey } from '../lib/dates';
 import type { DataSource, StreakState } from '../types/models';
 
 interface TopBarProps {
+  todayKey: string;
   streak: StreakState;
   mode: DataSource;
   spotifyConnected: boolean;
   onOpenStreaks: () => void;
 }
 
-export function TopBar({ streak, mode, spotifyConnected, onOpenStreaks }: TopBarProps) {
+export function TopBar({ todayKey, streak, onOpenStreaks }: TopBarProps) {
+  const shortDate = parseLocalDateKey(todayKey).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+  });
+
   return (
-    <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#0b0b0f]/80 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-md items-center justify-between px-4 py-3">
-        <div className="flex items-center gap-2.5">
-          <img
-            src="icons/icon-192.png"
-            alt="DailySpin"
-            className="h-8 w-8 rounded-lg object-cover shadow-lg shadow-amber-500/15 ring-1 ring-white/15"
-          />
-          <div className="leading-tight">
-            <div className="flex items-center gap-2">
-              <span className="font-display text-xl tracking-wide text-zinc-100">DailySpin</span>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider ${
-                  mode === 'spotify' && spotifyConnected
-                    ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
-                    : 'bg-zinc-800/90 text-zinc-400 ring-1 ring-white/10'
-                }`}
-              >
-                {mode === 'spotify' && spotifyConnected ? 'Spotify' : 'Demo'}
-              </span>
-            </div>
-          </div>
+    <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#09080c]/75 backdrop-blur-xl">
+      <div className="mx-auto flex max-w-md items-center justify-between px-5 py-3.5">
+        <div className="flex items-baseline gap-2.5">
+          <span className="font-display text-[19px] tracking-tight text-[#f5f2eb]">DailySpin</span>
+          <span className="font-meta text-[11px] font-medium uppercase tracking-[0.14em] text-[#7c766e]">
+            {shortDate}
+          </span>
         </div>
 
         <button
           type="button"
           onClick={onOpenStreaks}
-          className="flex items-center gap-2.5 rounded-full bg-white/[0.05] px-3 py-1.5 ring-1 ring-white/10 transition hover:bg-white/[0.09] active:scale-95"
+          className="flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.05] px-3 py-1 transition hover:bg-white/[0.09] active:scale-95"
           title="View listening streak & freezes"
         >
           <span className="flex items-center gap-1">
             <Flame
-              className={`h-4 w-4 ${
+              className={`h-3.5 w-3.5 ${
                 streak.listenedToday
-                  ? 'fill-amber-400 text-amber-400'
+                  ? 'fill-[#e8a838] text-[#e8a838]'
                   : streak.atRiskToday
-                    ? 'text-orange-400'
-                    : 'text-zinc-500'
+                    ? 'text-[#e8a838]'
+                    : 'text-[#7c766e]'
               }`}
             />
-            <span className="font-mono-num text-sm font-semibold text-zinc-100">
+            <span className="font-meta text-xs font-semibold text-[#f5f2eb]">
               {streak.currentStreak}
             </span>
           </span>
-          <span className="h-3.5 w-px bg-white/10" />
-          <span className="flex items-center gap-1 text-sky-300">
-            <Snowflake className="h-3.5 w-3.5" />
-            <span className="font-mono-num text-xs font-medium">{streak.freezesAvailable}</span>
+          <span className="h-3 w-px bg-white/[0.14]" />
+          <span className="flex items-center gap-1 text-[#5eead4]">
+            <Snowflake className="h-3 w-3" />
+            <span className="font-meta text-xs font-medium text-[#c7c0b6]">
+              {streak.freezesAvailable}
+            </span>
           </span>
         </button>
       </div>

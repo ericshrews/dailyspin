@@ -982,15 +982,16 @@ export default function App() {
 
   if (booting) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-[#0b0b0f] text-zinc-400">
-        <span className="font-display text-2xl tracking-wide text-amber-300">DailySpin…</span>
+      <div className="flex min-h-dvh items-center justify-center bg-[#09080c] text-[#7c766e]">
+        <span className="font-display text-2xl tracking-tight text-[#f5f2eb]">DailySpin…</span>
       </div>
     );
   }
 
   return (
-    <div className="min-h-dvh bg-[#0b0b0f] text-zinc-100">
+    <div className="analog-grain min-h-dvh bg-[#09080c] text-[#f5f2eb]">
       <TopBar
+        todayKey={todayKey}
         streak={streak}
         mode={settings.mode}
         spotifyConnected={spotifyConnected}
@@ -1020,6 +1021,7 @@ export default function App() {
               handleUpdateSettings({ ...settings, vacationActive: false })
             }
             onGoToArtists={() => setActiveTab('artists')}
+            onOpenStreaks={() => setActiveTab('history')}
           />
         )}
 
@@ -1084,7 +1086,7 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-24 left-1/2 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 rounded-2xl border border-amber-400/30 bg-[#1a1a24]/95 px-4 py-3 text-center text-xs font-medium text-amber-100 shadow-2xl backdrop-blur-md"
+          className="fixed bottom-24 left-1/2 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 rounded-full border border-white/[0.12] bg-[#181720]/95 px-4 py-2.5 text-center text-xs font-medium text-[#f5f2eb] shadow-2xl backdrop-blur-xl"
         >
           {toast}
         </div>
