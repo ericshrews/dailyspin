@@ -34,11 +34,14 @@ export async function fetchLinerNotes(
 export async function fetchAlbumPreviews(
   albumName: string,
   artistName: string,
+  albumId?: string,
 ): Promise<Record<string, string>> {
   try {
-    const res = await fetch(
-      `/api/previews?album=${encodeURIComponent(albumName)}&artist=${encodeURIComponent(artistName)}`,
-    );
+    const params = new URLSearchParams({ album: albumName, artist: artistName });
+    if (albumId && albumId.startsWith('dz_')) {
+      params.set('id', albumId);
+    }
+    const res = await fetch(`/api/previews?${params.toString()}`);
     if (!res.ok) return {};
     const contentType = res.headers.get('content-type') ?? '';
     if (!contentType.includes('application/json')) return {};

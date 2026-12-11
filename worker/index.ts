@@ -185,57 +185,54 @@ async function handlePopularity(url: URL): Promise<Response> {
  * 30-second MP3 track previews for an album via Deezer public API.
  */
 async function handlePreviews(url: URL): Promise<Response> {
+  const rawId = url.searchParams.get('id')?.trim().replace(/^dz_/, '');
   const albumName = url.searchParams.get('album')?.trim();
   const artistName = url.searchParams.get('artist')?.trim();
-  if (!albumName || !artistName) {
+  if (!rawId && (!albumName || !artistName)) {
     return jsonResponse({ previewsByTitle: {} }, 200, true);
   }
 
   try {
-    const cleanAlbum = normalizeTitle(albumName);
-    const query = `artist:"${artistName}" album:"${cleanAlbum}"`;
-    const searchRes = await fetch(
-      `https://api.deezer.com/search/album?q=${encodeURIComponent(query)}&limit=5`,
-    );
-    if (!searchRes.ok) {
-      return jsonResponse({ previewsByTitle: {} });
-    }
-    const searchJson = (await searchRes.json()) as {
-      data?: Array<{ id: number; title: string; artist?: { name?: string } }>;
-    };
-    let matches = searchJson.data ?? [];
+    let deezerAlbumId = rawId && /^\d+$/.test(rawId) ? Number(rawId) : null;
 
-    // Fallback broader search if strict fielded query returned nothing
-    if (matches.length === 0) {
-      const broadRes = await fetch(
-        `https://api.deezer.com/search/album?q=${encodeURIComponent(`${cleanAlbum} ${artistName}`)}&limit=5`,
-      );
-      if (broadRes.ok) {
-        const broadJson = (await broadRes.json()) as {
+    if (!deezerAlbumId && albumName && artistName) {
+      const cleanAlbum = normalizeTitle(albumName);
+      const query = `artist:"${artistName}" album:"${cleanAlbum}"`;
+      let searchJson = await deezerFetchJson<{
+        data?: Array<{ id: number; title: string; artist?: { name?: string } }>;
+      }>(`https://api.deezer.com/search/album?q=${encodeURIComponent(query)}&limit=5`);
+
+      let matches = searchJson?.data ?? [];
+
+      // Fallback broader search if strict fielded query returned nothing
+      if (matches.length === 0) {
+        searchJson = await deezerFetchJson<{
           data?: Array<{ id: number; title: string; artist?: { name?: string } }>;
-        };
-        matches = broadJson.data ?? [];
+        }>(
+          `https://api.deezer.com/search/album?q=${encodeURIComponent(`${cleanAlbum} ${artistName}`)}&limit=5`,
+        );
+        matches = searchJson?.data ?? [];
       }
+
+      const best =
+        matches.find(
+          (m) =>
+            normalizeTitle(m.title) === cleanAlbum &&
+            (m.artist?.name ?? '').toLowerCase() === artistName.toLowerCase(),
+        ) ?? matches[0];
+      deezerAlbumId = best?.id ?? null;
     }
 
-    const best =
-      matches.find(
-        (m) =>
-          normalizeTitle(m.title) === cleanAlbum &&
-          (m.artist?.name ?? '').toLowerCase() === artistName.toLowerCase(),
-      ) ?? matches[0];
-
-    if (!best) {
+    if (!deezerAlbumId) {
       return jsonResponse({ previewsByTitle: {} }, 200, true);
     }
 
-    const tracksRes = await fetch(`https://api.deezer.com/album/${best.id}/tracks?limit=50`);
-    if (!tracksRes.ok) {
+    const tracksJson = await deezerFetchJson<{
+      data?: Array<{ title: string; preview?: string }>;
+    }>(`https://api.deezer.com/album/${deezerAlbumId}/tracks?limit=50`);
+    if (!tracksJson) {
       return jsonResponse({ previewsByTitle: {} });
     }
-    const tracksJson = (await tracksRes.json()) as {
-      data?: Array<{ title: string; preview?: string }>;
-    };
 
     const previewsByTitle: Record<string, string> = {};
     for (const t of tracksJson.data ?? []) {

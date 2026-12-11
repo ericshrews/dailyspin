@@ -389,10 +389,11 @@ export function ArtistsPage({
                           {row.alreadyAdded
                             ? 'Already in your crate'
                             : row.match
-                              ? row.match.genres.slice(0, 2).map(capitalizeGenre).join(' • ')
-                              : isLiveSpotify
-                                ? 'No Spotify match found'
-                                : 'Connect Spotify to match this artist'}
+                              ? row.match.genres.length > 0 &&
+                                row.match.genres[0].toLowerCase() !== 'music'
+                                ? row.match.genres.slice(0, 2).map(capitalizeGenre).join(' • ')
+                                : 'Ready to sync'
+                              : 'No artist match found'}
                         </p>
                       </div>
                     </div>

@@ -119,7 +119,7 @@ export function TodayPage({
     fetchLinerNotes(album.name, album.artistName).then((notes) => {
       if (!cancelled) setLinerNotes(notes);
     });
-    fetchAlbumPreviews(album.name, album.artistName).then((previews) => {
+    fetchAlbumPreviews(album.name, album.artistName, album.id).then((previews) => {
       if (!cancelled) setPreviewsByTitle(previews);
     });
 

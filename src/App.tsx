@@ -786,6 +786,23 @@ export default function App() {
 
     await replaceArtistAlbums(artist.id, merged);
     setAlbums((prev) => [...prev.filter((a) => a.artistId !== artist.id), ...merged]);
+
+    // If today's pick belonged to this artist and its ID changed (e.g. sp_ -> dz_ or Standard -> Deluxe),
+    // re-link todayPick to the matching canonical album instead of losing today's spin.
+    if (todayPick && todayAlbum && todayAlbum.artistId === artist.id) {
+      const stillExact = merged.some((a) => a.id === todayPick.albumId);
+      if (!stillExact) {
+        const matched = merged.find(
+          (a) => normalizeAlbumTitle(a.name) === normalizeAlbumTitle(todayAlbum.name),
+        );
+        if (matched) {
+          const relinked: DailyPick = { ...todayPick, albumId: matched.id };
+          await putDailyPick(relinked);
+          setDailyPicks((prev) => prev.map((p) => (p.date === todayKey ? relinked : p)));
+        }
+      }
+    }
+
     showToast(`Synced ${merged.length} ${merged.length === 1 ? 'release' : 'releases'} for ${artist.name}.`);
   };
 

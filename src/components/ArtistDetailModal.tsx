@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Disc3, X } from 'lucide-react';
 import { capitalizeGenre, getAlbumReleaseType } from '../lib/recommender';
 import type { Album, Artist, ReleaseType } from '../types/models';
@@ -43,6 +43,14 @@ function isHeard(album: Album): boolean {
 
 export function ArtistDetailModal({ artist, albums, onClose }: ArtistDetailModalProps) {
   const [expandedKey, setExpandedKey] = useState<ReleaseType | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   const grouped: Record<ReleaseType, Album[]> = {
     album: [],
