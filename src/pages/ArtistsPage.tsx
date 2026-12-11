@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   Check,
   ClipboardPaste,
+  Disc3,
   Download,
   Loader2,
   Plus,
@@ -11,9 +12,10 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import { ArtistDetailModal } from '../components/ArtistDetailModal';
 import { getDemoCatalog } from '../data/demoCatalog';
 import { searchCatalogArtists } from '../lib/catalogApi';
-import { capitalizeGenre } from '../lib/recommender';
+import { capitalizeGenre, formatExploredLabel } from '../lib/recommender';
 import { fetchUserSpotifyArtists, searchSpotifyArtists } from '../lib/spotifyApi';
 import type { Album, AppSettings, Artist } from '../types/models';
 
@@ -58,6 +60,7 @@ export function ArtistsPage({
   const [busyArtistId, setBusyArtistId] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [selectedArtistId, setSelectedArtistId] = useState<string | null>(null);
   const [artistSort, setArtistSort] = useState<'recent' | 'alpha'>(() =>
     localStorage.getItem('dailyspin_artist_sort') === 'alpha' ? 'alpha' : 'recent',
   );
@@ -710,17 +713,28 @@ export function ArtistsPage({
         ) : (
           sortedArtists.map((artist) => {
             const artistAlbums = albums.filter((a) => a.artistId === artist.id);
-            const heardCount = artistAlbums.filter(
+            const heardAlbums = artistAlbums.filter(
               (a) => a.status === 'listened' || a.status === 'already_heard',
-            ).length;
+            );
+            const heardCount = heardAlbums.length;
             const totalCount = artistAlbums.length;
             const pct = totalCount > 0 ? Math.round((heardCount / totalCount) * 100) : 0;
             const busy = busyArtistId === artist.id;
+            const exploredLabel = formatExploredLabel(artistAlbums);
 
             return (
               <div
                 key={artist.id}
-                className="rounded-2xl border border-white/[0.08] bg-[#14141b] p-3.5"
+                role="button"
+                tabIndex={0}
+                onClick={() => setSelectedArtistId(artist.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedArtistId(artist.id);
+                  }
+                }}
+                className="cursor-pointer rounded-2xl border border-white/[0.08] bg-[#14141b] p-3.5 transition hover:border-amber-400/30 active:scale-[0.99]"
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
@@ -743,7 +757,10 @@ export function ArtistsPage({
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div
+                    className="flex shrink-0 items-center gap-1"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     {confirmRemoveId === artist.id ? (
                       <div className="flex items-center gap-1 rounded-xl border border-red-500/35 bg-red-500/15 px-2 py-1">
                         <button
@@ -792,12 +809,42 @@ export function ArtistsPage({
 
                 {/* Discography Progress */}
                 <div className="mt-3">
-                  <div className="mb-1 flex items-center justify-between text-[11px]">
-                    <span className="text-zinc-500">Albums explored</span>
+                  <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                    <span className="text-zinc-500">{exploredLabel}</span>
                     <span className="font-mono-num text-zinc-300">
                       {heardCount} / {totalCount}
                     </span>
                   </div>
+
+                  {heardAlbums.length > 0 && (
+                    <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                      {heardAlbums.slice(0, 9).map((alb) => (
+                        <div
+                          key={alb.id}
+                          title={alb.name}
+                          className="h-6 w-6 overflow-hidden rounded-md ring-1 ring-amber-400/45"
+                        >
+                          {alb.imageUrl ? (
+                            <img
+                              src={alb.imageUrl}
+                              alt={alb.name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center bg-zinc-800">
+                              <Disc3 className="h-3.5 w-3.5 text-amber-300" />
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                      {heardAlbums.length > 9 && (
+                        <span className="font-mono-num rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-zinc-400">
+                          +{heardAlbums.length - 9}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
                     <div
                       className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all duration-500"
@@ -810,6 +857,18 @@ export function ArtistsPage({
           })
         )}
       </section>
+
+      {selectedArtistId && (() => {
+        const activeArtist = artists.find((a) => a.id === selectedArtistId);
+        if (!activeArtist) return null;
+        return (
+          <ArtistDetailModal
+            artist={activeArtist}
+            albums={albums.filter((a) => a.artistId === activeArtist.id)}
+            onClose={() => setSelectedArtistId(null)}
+          />
+        );
+      })()}
     </div>
   );
 }

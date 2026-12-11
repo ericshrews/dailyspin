@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { deduplicateAlbums, normalizeAlbumTitle, pickDailyAlbum } from '../recommender';
+import {
+  deduplicateAlbums,
+  formatExploredLabel,
+  getAlbumReleaseType,
+  normalizeAlbumTitle,
+  pickDailyAlbum,
+} from '../recommender';
 import { DEFAULT_SETTINGS, type Album, type DailyPick } from '../../types/models';
 
 function makeAlbum(overrides: Partial<Album>): Album {
@@ -196,5 +202,17 @@ describe('pickDailyAlbum', () => {
       });
       expect(pick?.album.id).toBe('currents');
     }
+  });
+
+  it('formats dynamic Albums/EPs/Singles explored labels based on artist releases', () => {
+    const lp = makeAlbum({ id: 'lp', releaseType: 'album', totalTracks: 12 });
+    const ep = makeAlbum({ id: 'ep', releaseType: 'ep', totalTracks: 5 });
+    const single = makeAlbum({ id: 'sg', releaseType: 'single', totalTracks: 1 });
+    const legacyEp = makeAlbum({ id: 'leg_ep', name: 'Midnight EP', totalTracks: 4 });
+
+    expect(getAlbumReleaseType(legacyEp)).toBe('ep');
+    expect(formatExploredLabel([lp])).toBe('Albums explored');
+    expect(formatExploredLabel([lp, ep])).toBe('Albums/EPs explored');
+    expect(formatExploredLabel([lp, ep, single])).toBe('Albums/EPs/Singles explored');
   });
 });

@@ -169,12 +169,16 @@ export async function fetchCatalogArtistAlbums(
       const defaultTrackEstimate =
         raw.recordType === 'single' ? 1 : raw.recordType === 'ep' ? 5 : 10;
 
+      const releaseType: Album['releaseType'] =
+        raw.recordType === 'single' ? 'single' : raw.recordType === 'ep' ? 'ep' : 'album';
+
       return {
         id: `dz_${raw.id}`,
         artistId: artist.id,
         artistName: artist.name,
         name: raw.title,
         releaseDate: raw.releaseDate,
+        releaseType,
         totalTracks: defaultTrackEstimate,
         durationMs: 0,
         imageUrl: raw.imageUrl,

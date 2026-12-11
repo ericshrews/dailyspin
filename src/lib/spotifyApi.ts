@@ -335,12 +335,19 @@ export async function fetchSpotifyArtistAlbums(
         derivedScore = Math.max(20, derivedScore - 12);
       }
 
+      const releaseType: Album['releaseType'] = isSingleFallback
+        ? 'single'
+        : raw.album_type === 'single'
+          ? 'ep'
+          : 'album';
+
       return {
         id: `sp_${raw.id}`,
         artistId: artist.id,
         artistName: artist.name,
         name: raw.name,
         releaseDate: raw.release_date,
+        releaseType,
         totalTracks: raw.total_tracks,
         durationMs: 0,
         imageUrl: raw.images?.[0]?.url,

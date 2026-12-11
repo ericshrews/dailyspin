@@ -271,3 +271,29 @@ export function capitalizeGenre(genre: string): string {
     })
     .join(' ');
 }
+
+export function getAlbumReleaseType(album: Album): 'album' | 'ep' | 'single' {
+  if (album.releaseType) return album.releaseType;
+  if (/\bep\b/i.test(album.name)) return 'ep';
+  if (album.totalTracks <= 2) return 'single';
+  if (album.totalTracks <= 6) return 'ep';
+  return 'album';
+}
+
+export function formatExploredLabel(albums: Album[]): string {
+  if (albums.length === 0) return 'Albums explored';
+  let hasAlbum = false;
+  let hasEp = false;
+  let hasSingle = false;
+  for (const a of albums) {
+    const t = getAlbumReleaseType(a);
+    if (t === 'album') hasAlbum = true;
+    else if (t === 'ep') hasEp = true;
+    else hasSingle = true;
+  }
+  const parts: string[] = [];
+  if (hasAlbum) parts.push('Albums');
+  if (hasEp) parts.push('EPs');
+  if (hasSingle) parts.push('Singles');
+  return `${parts.join('/')} explored`;
+}

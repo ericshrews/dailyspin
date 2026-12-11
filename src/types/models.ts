@@ -22,12 +22,15 @@ export interface Artist {
   lastSyncedAt: string;
 }
 
+export type ReleaseType = 'album' | 'ep' | 'single';
+
 export interface Album {
   id: string;
   artistId: string;
   artistName: string;
   name: string;
   releaseDate: string; // YYYY or YYYY-MM-DD
+  releaseType?: ReleaseType;
   totalTracks: number;
   durationMs: number;
   imageUrl?: string;
