@@ -99,6 +99,7 @@ export function TodayPage({
   const [previews, setPreviews] = useState<AlbumPreviews>(EMPTY_PREVIEWS);
   const [playingTrackId, setPlayingTrackId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const previewReqIdRef = useRef(0);
 
   useEffect(() => {
     if (!album) return;
@@ -115,6 +116,7 @@ export function TodayPage({
   useEffect(() => {
     setSubTab('tracklist');
     return () => {
+      previewReqIdRef.current += 1;
       if (audioRef.current) {
         audioRef.current.pause();
         audioRef.current = null;
@@ -151,21 +153,24 @@ export function TodayPage({
     trackName: string,
     previewUrl: string,
     allowRefresh: boolean,
+    reqId: number,
   ) => {
+    if (previewReqIdRef.current !== reqId) return;
     if (audioRef.current) {
       audioRef.current.pause();
     }
     const audio = new Audio(previewUrl);
-    audio.onended = () => setPlayingTrackId(null);
-    audio.onerror = () => {
+    const handleFailure = () => {
+      if (previewReqIdRef.current !== reqId) return;
       if (allowRefresh && album) {
         // Deezer signed preview URLs expire after ~15m; fetch fresh URLs once and retry
         void fetchAlbumPreviews(album.name, album.artistName, album.id).then((fresh) => {
+          if (previewReqIdRef.current !== reqId) return;
           setPreviews(fresh);
           const refreshedUrl =
             fresh.byId[trackId] ?? fresh.byTitle[normalizePreviewKey(trackName)];
           if (refreshedUrl && refreshedUrl !== previewUrl) {
-            playPreviewUrl(trackId, trackName, refreshedUrl, false);
+            playPreviewUrl(trackId, trackName, refreshedUrl, false, reqId);
           } else {
             setPlayingTrackId(null);
           }
@@ -174,33 +179,25 @@ export function TodayPage({
         setPlayingTrackId(null);
       }
     };
+
+    audio.onended = () => {
+      if (previewReqIdRef.current === reqId) setPlayingTrackId(null);
+    };
+    audio.onerror = handleFailure;
     audioRef.current = audio;
     setPlayingTrackId(trackId);
-    void audio.play().catch(() => {
-      if (allowRefresh && album) {
-        void fetchAlbumPreviews(album.name, album.artistName, album.id).then((fresh) => {
-          setPreviews(fresh);
-          const refreshedUrl =
-            fresh.byId[trackId] ?? fresh.byTitle[normalizePreviewKey(trackName)];
-          if (refreshedUrl && refreshedUrl !== previewUrl) {
-            playPreviewUrl(trackId, trackName, refreshedUrl, false);
-          } else {
-            setPlayingTrackId(null);
-          }
-        });
-      } else {
-        setPlayingTrackId(null);
-      }
-    });
+    void audio.play().catch(handleFailure);
   };
 
   const handleTogglePreview = (trackId: string, trackName: string, previewUrl: string) => {
+    previewReqIdRef.current += 1;
+    const reqId = previewReqIdRef.current;
     if (playingTrackId === trackId && audioRef.current) {
       audioRef.current.pause();
       setPlayingTrackId(null);
       return;
     }
-    playPreviewUrl(trackId, trackName, previewUrl, true);
+    playPreviewUrl(trackId, trackName, previewUrl, true, reqId);
   };
 
   // 7-day pattern-completion rhythm strip

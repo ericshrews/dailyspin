@@ -509,16 +509,57 @@ export async function ensureDailySpinGemsPlaylist(
   };
 }
 
+async function fetchExistingPlaylistTrackUris(
+  clientId: string,
+  playlistId: string,
+): Promise<Set<string> | null> {
+  const token = await getValidSpotifyToken(clientId);
+  const uris = new Set<string>();
+
+  for (let offset = 0; offset < 100; offset += 10) {
+    await paceRequest();
+    let res = await fetch(
+      `${API_BASE}/playlists/${playlistId}/items?limit=10&offset=${offset}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    if (res.status === 404) {
+      res = await fetch(
+        `${API_BASE}/playlists/${playlistId}/tracks?limit=10&offset=${offset}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+    }
+    if (res.status === 404) {
+      // Playlist itself no longer exists on Spotify
+      return null;
+    }
+    if (!res.ok) break;
+
+    const json = (await res.json()) as {
+      items?: Array<{ item?: { uri?: string }; track?: { uri?: string } }>;
+      next?: string | null;
+    };
+    const items = json.items ?? [];
+    for (const entry of items) {
+      const uri = entry.item?.uri ?? entry.track?.uri;
+      if (uri) uris.add(uri);
+    }
+    if (!json.next || items.length < 10) break;
+  }
+
+  return uris;
+}
+
 /**
- * Adds one or more standout tracks to the user's private "DailySpin Gems" Spotify playlist,
- * creating the playlist automatically on first use (2026 /me/playlists & /items API).
+ * Adds a standout track to the user's private "DailySpin Gems" Spotify playlist,
+ * deduplicating against existing tracks and recreating the playlist if deleted.
  */
 export async function addTrackToDailySpinGems(
   clientId: string,
   existingPlaylistId: string | undefined,
   track: { id?: string; name?: string; artistName?: string },
-): Promise<{ playlistId: string; playlistUrl: string }> {
-  const { playlistId, playlistUrl } = await ensureDailySpinGemsPlaylist(
+  knownUris?: Set<string>,
+): Promise<{ playlistId: string; playlistUrl: string; added: boolean }> {
+  let { playlistId, playlistUrl } = await ensureDailySpinGemsPlaylist(
     clientId,
     existingPlaylistId,
   );
@@ -528,20 +569,15 @@ export async function addTrackToDailySpinGems(
     throw new Error(`Could not find "${track.name ?? 'track'}" on Spotify.`);
   }
 
-  const token = await getValidSpotifyToken(clientId);
-  await paceRequest();
-  // 2026 Spotify Web API uses /playlists/{id}/items (fallback to /tracks for legacy keys)
-  let addRes = await fetch(`${API_BASE}/playlists/${playlistId}/items`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ uris: [trackUri] }),
-  });
+  if (knownUris && knownUris.has(trackUri)) {
+    return { playlistId, playlistUrl, added: false };
+  }
 
-  if (addRes.status === 404) {
-    addRes = await fetch(`${API_BASE}/playlists/${playlistId}/tracks`, {
+  const postUri = async (targetPlaylistId: string): Promise<Response> => {
+    const token = await getValidSpotifyToken(clientId);
+    await paceRequest();
+    // 2026 Spotify Web API uses /playlists/{id}/items (fallback to /tracks for legacy keys)
+    let res = await fetch(`${API_BASE}/playlists/${targetPlaylistId}/items`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -549,6 +585,27 @@ export async function addTrackToDailySpinGems(
       },
       body: JSON.stringify({ uris: [trackUri] }),
     });
+    if (res.status === 404) {
+      res = await fetch(`${API_BASE}/playlists/${targetPlaylistId}/tracks`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ uris: [trackUri] }),
+      });
+    }
+    return res;
+  };
+
+  let addRes = await postUri(playlistId);
+
+  // If the stored playlist ID was deleted in Spotify, transparently recreate it once
+  if (addRes.status === 404 && existingPlaylistId) {
+    const fresh = await ensureDailySpinGemsPlaylist(clientId, undefined);
+    playlistId = fresh.playlistId;
+    playlistUrl = fresh.playlistUrl;
+    addRes = await postUri(playlistId);
   }
 
   if (addRes.status === 403 || addRes.status === 401) {
@@ -558,7 +615,19 @@ export async function addTrackToDailySpinGems(
     throw new Error(`Could not add track to DailySpin Gems (${addRes.status})`);
   }
 
-  return { playlistId, playlistUrl };
+  knownUris?.add(trackUri);
+  return { playlistId, playlistUrl, added: true };
+}
+
+/**
+ * Loads existing track URIs in DailySpin Gems for deduplicated batch backfill.
+ * Returns null if the playlist was deleted on Spotify.
+ */
+export async function getDailySpinGemsTrackUris(
+  clientId: string,
+  playlistId: string,
+): Promise<Set<string> | null> {
+  return fetchExistingPlaylistTrackUris(clientId, playlistId);
 }
 
 function stripEpSuffix(title: string): string {

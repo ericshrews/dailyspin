@@ -21,6 +21,7 @@ import {
   ensureDailySpinGemsPlaylist,
   fetchSpotifyAlbumTracks,
   fetchSpotifyArtistAlbums,
+  getDailySpinGemsTrackUris,
   resolveSpotifyAlbumUrl,
 } from './lib/spotifyApi';
 import {
@@ -924,10 +925,23 @@ export default function App() {
       throw new Error('Connect Spotify first to create DailySpin Gems.');
     }
 
-    const { playlistId } = await ensureDailySpinGemsPlaylist(
-      settings.spotifyClientId,
-      settings.gemsPlaylistId,
-    );
+    let playlistId = settings.gemsPlaylistId?.trim() || '';
+    let existingUris: Set<string> = new Set();
+
+    if (playlistId) {
+      const fetched = await getDailySpinGemsTrackUris(settings.spotifyClientId, playlistId);
+      if (fetched === null) {
+        // Playlist was deleted on Spotify — recreate cleanly
+        playlistId = '';
+      } else {
+        existingUris = fetched;
+      }
+    }
+
+    if (!playlistId) {
+      const created = await ensureDailySpinGemsPlaylist(settings.spotifyClientId, undefined);
+      playlistId = created.playlistId;
+    }
 
     if (playlistId !== settings.gemsPlaylistId) {
       const nextSettings: AppSettings = { ...settings, gemsPlaylistId: playlistId };
@@ -935,7 +949,7 @@ export default function App() {
       await saveSettings(nextSettings);
     }
 
-    // Backfill any standout tracks already logged in the journal (deduped)
+    // Backfill any standout tracks already logged in the journal (deduped against playlist)
     const seen = new Set<string>();
     const gemsToAdd: Array<{ name: string; artistName: string }> = [];
     for (const log of listenLogs) {
@@ -950,8 +964,19 @@ export default function App() {
     let added = 0;
     for (const gem of gemsToAdd) {
       try {
-        await addTrackToDailySpinGems(settings.spotifyClientId, playlistId, gem);
-        added += 1;
+        const res = await addTrackToDailySpinGems(
+          settings.spotifyClientId,
+          playlistId,
+          gem,
+          existingUris,
+        );
+        if (res.playlistId !== playlistId) {
+          playlistId = res.playlistId;
+          const nextSettings: AppSettings = { ...settings, gemsPlaylistId: playlistId };
+          setSettings(nextSettings);
+          await saveSettings(nextSettings);
+        }
+        if (res.added) added += 1;
       } catch {
         // skip unmatched track and keep going
       }
@@ -959,8 +984,10 @@ export default function App() {
 
     const msg =
       added > 0
-        ? `DailySpin Gems ready in Spotify (${added} standout ${added === 1 ? 'track' : 'tracks'} added)!`
-        : 'DailySpin Gems playlist created in your Spotify library!';
+        ? `DailySpin Gems synced (${added} new ${added === 1 ? 'track' : 'tracks'} added)!`
+        : existingUris.size > 0
+          ? 'DailySpin Gems is already up to date!'
+          : 'DailySpin Gems playlist created in your Spotify library!';
     showToast(msg);
     return msg;
   };

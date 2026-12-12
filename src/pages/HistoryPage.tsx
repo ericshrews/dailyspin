@@ -111,13 +111,11 @@ export function HistoryPage({ streak, logs, todayKey, onDeleteLog }: HistoryPage
   });
 
   const handleSelectCalendarDate = (dateKey: string) => {
-    setSelectedDate((prev) => {
-      const next = prev === dateKey ? null : dateKey;
-      if (next && listenedSet.has(next)) {
-        setSubTab('journal');
-      }
-      return next;
-    });
+    const next = selectedDate === dateKey ? null : dateKey;
+    setSelectedDate(next);
+    if (next && listenedSet.has(next)) {
+      setSubTab('journal');
+    }
   };
 
   return (
@@ -167,8 +165,8 @@ export function HistoryPage({ streak, logs, todayKey, onDeleteLog }: HistoryPage
             </p>
           </div>
         </div>
-        <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-sky-400/25 bg-sky-400/[0.10] px-3.5 py-1.5 text-xs text-sky-200">
-          <Snowflake className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+        <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-[#5eead4]/25 bg-[#5eead4]/[0.10] px-3.5 py-1.5 text-xs text-[#ccfbf1]">
+          <Snowflake className="h-3.5 w-3.5 shrink-0 text-[#5eead4]" />
           <span>
             {streak.freezesAvailable >= streak.maxFreezes
               ? 'Freeze shields full (3/3) — missed days are auto-protected.'

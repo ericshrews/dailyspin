@@ -581,7 +581,9 @@ export function ArtistsPage({
                         {artist.name}
                       </p>
                       <p className="truncate text-xs text-[#7c766e]">
-                        {artist.genres.slice(0, 2).map(capitalizeGenre).join(' · ')}
+                        {artist.genres.length > 0 && artist.genres[0].toLowerCase() !== 'music'
+                          ? artist.genres.slice(0, 2).map(capitalizeGenre).join(' · ')
+                          : 'Artist'}
                       </p>
                     </div>
                   </div>
@@ -766,41 +768,39 @@ export function ArtistsPage({
                       </p>
                     )}
 
-                    {/* Mini Listened Cover Icons + Explored Label */}
-                    {heardAlbums.length > 0 && (
-                      <div className="mt-2 flex flex-wrap items-center gap-1">
-                        {heardAlbums.slice(0, 8).map((alb) => (
-                          <div
-                            key={alb.id}
-                            title={alb.name}
-                            className="h-5 w-5 overflow-hidden rounded-[6px] ring-1 ring-white/[0.08]"
-                          >
-                            {alb.imageUrl ? (
-                              <img
-                                src={alb.imageUrl}
-                                alt={alb.name}
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              <div className="flex h-full w-full items-center justify-center bg-white/[0.06]">
-                                <Disc3 className="h-3 w-3 text-[#7c766e]" />
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                        {heardAlbums.length > 8 && (
-                          <span className="font-meta text-[10px] text-[#7c766e]">
-                            +{heardAlbums.length - 8}
-                          </span>
-                        )}
-                        <span className="font-meta ml-1 text-[10px] text-[#7c766e]">
-                          {exploredLabel}
+                    {/* Mini Listened Cover Icons + Dynamic Explored Label */}
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      {heardAlbums.slice(0, 8).map((alb) => (
+                        <div
+                          key={alb.id}
+                          title={alb.name}
+                          className="h-5 w-5 overflow-hidden rounded-[6px] ring-1 ring-white/[0.08]"
+                        >
+                          {alb.imageUrl ? (
+                            <img
+                              src={alb.imageUrl}
+                              alt={alb.name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center bg-white/[0.06]">
+                              <Disc3 className="h-3 w-3 text-[#7c766e]" />
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                      {heardAlbums.length > 8 && (
+                        <span className="font-meta text-[10px] text-[#7c766e]">
+                          +{heardAlbums.length - 8}
                         </span>
-                      </div>
-                    )}
+                      )}
+                      <span className="font-meta text-[10px] text-[#7c766e]">
+                        {exploredLabel}
+                      </span>
+                    </div>
 
                     {/* Cobalt Progress Bar */}
-                    <div className="mt-2 h-[4px] w-full overflow-hidden rounded-full bg-white/[0.07]">
+                    <div className="mt-1.5 h-[4px] w-full overflow-hidden rounded-full bg-white/[0.07]">
                       <div
                         className="h-full rounded-full bg-[#6a97ff] transition-all duration-500"
                         style={{ width: `${pct}%` }}

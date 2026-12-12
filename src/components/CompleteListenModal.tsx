@@ -81,7 +81,7 @@ export function CompleteListenModal({
       rating,
       favoriteTrack: favoriteTrack.trim() || undefined,
       favoriteTrackId: selectedTrackObj?.id,
-      saveToGems: Boolean(saveToGems && spotifyConnected && selectedTrackObj?.id),
+      saveToGems: Boolean(saveToGems && spotifyConnected && favoriteTrack.trim()),
       notes: `${vibePrefix}${notes.trim()}`.trim(),
     });
   };
@@ -228,7 +228,7 @@ export function CompleteListenModal({
               />
             )}
 
-            {spotifyConnected && selectedTrackObj && album.source === 'spotify' && (
+            {spotifyConnected && favoriteTrack.trim().length > 0 && album.source === 'spotify' && (
               <button
                 type="button"
                 role="switch"
