@@ -89,7 +89,9 @@ export async function loadAllState(): Promise<{
     artists,
     albums,
     dailyPicks,
-    listenLogs: listenLogs.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    listenLogs: listenLogs.sort(
+      (a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt),
+    ),
     initialized: Boolean(initialized),
   };
 }

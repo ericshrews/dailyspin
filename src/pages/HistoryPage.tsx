@@ -11,20 +11,29 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { formatReadableDate, toLocalDateKey } from '../lib/dates';
-import type { ListenLog, StreakState } from '../types/models';
+import { diffDays, formatReadableDate, toLocalDateKey } from '../lib/dates';
+import type { ListenLog, StreakState, UnfinishedSpin } from '../types/models';
 
 interface HistoryPageProps {
   streak: StreakState;
   logs: ListenLog[];
+  unfinishedSpins: UnfinishedSpin[];
   todayKey: string;
   onDeleteLog: (logId: string) => void;
+  onReviewUnfinished: (spin: UnfinishedSpin) => void;
 }
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const GENRE_BAR_COLORS = ['#eb6b47', '#6a97ff', '#e8a838', '#5eead4', '#4ade80', '#c084fc'];
 
-export function HistoryPage({ streak, logs, todayKey, onDeleteLog }: HistoryPageProps) {
+export function HistoryPage({
+  streak,
+  logs,
+  unfinishedSpins,
+  todayKey,
+  onDeleteLog,
+  onReviewUnfinished,
+}: HistoryPageProps) {
   const [subTab, setSubTab] = useState<'calendar' | 'journal'>('calendar');
   const [monthCursor, setMonthCursor] = useState(() => {
     const now = new Date();
@@ -203,6 +212,12 @@ export function HistoryPage({ streak, logs, todayKey, onDeleteLog }: HistoryPage
         >
           Journal
           <span className="font-meta ml-1.5 text-[11px] text-[#7c766e]">{logs.length}</span>
+          {unfinishedSpins.length > 0 && (
+            <span
+              className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-[#eb6b47] align-middle"
+              title={`${unfinishedSpins.length} unfinished spin${unfinishedSpins.length === 1 ? '' : 's'} to review`}
+            />
+          )}
           {subTab === 'journal' && (
             <span className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[#e8a838]" />
           )}
@@ -414,7 +429,65 @@ export function HistoryPage({ streak, logs, todayKey, onDeleteLog }: HistoryPage
         </div>
       ) : (
         /* Hairline-Divided Listening Journal Feed */
-        <section className="space-y-3">
+        <section className="space-y-4">
+          {unfinishedSpins.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-meta text-[11px] font-medium uppercase tracking-[0.14em] text-[#e8a838]">
+                  Unfinished Spins
+                </h2>
+                <span className="font-meta text-[11px] text-[#7c766e]">Past 7 days</span>
+              </div>
+              <div className="divide-y divide-white/[0.08] border-y border-white/[0.08]">
+                {unfinishedSpins.map((spin) => {
+                  const dateLabel =
+                    diffDays(spin.date, todayKey) === 1
+                      ? 'Yesterday'
+                      : formatReadableDate(spin.date);
+                  return (
+                    <div key={`${spin.date}-${spin.album.id}`} className="flex items-center gap-3 py-3">
+                      {spin.album.imageUrl ? (
+                        <img
+                          src={spin.album.imageUrl}
+                          alt={spin.album.name}
+                          className="h-11 w-11 shrink-0 rounded-xl object-cover ring-1 ring-white/[0.10]"
+                        />
+                      ) : (
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.05]">
+                          <Disc3 className="h-5 w-5 text-[#7c766e]" />
+                        </div>
+                      )}
+
+                      <div className="min-w-0 flex-1">
+                        <p className="font-display truncate text-base leading-tight text-[#f5f2eb]">
+                          {spin.album.name}
+                        </p>
+                        <div className="mt-0.5 flex items-center gap-1.5 text-xs text-[#7c766e]">
+                          <span className="truncate text-[#c7c0b6]">{spin.album.artistName}</span>
+                          <span>·</span>
+                          <span className="font-meta shrink-0 text-[11px]">{dateLabel}</span>
+                          {spin.isBonus && (
+                            <span className="font-meta shrink-0 rounded-full bg-[#e8a838]/15 px-1.5 py-0.5 text-[9px] font-medium text-[#e8a838]">
+                              Bonus
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => onReviewUnfinished(spin)}
+                        className="shrink-0 rounded-full border border-[#eb6b47]/50 bg-[#eb6b47]/15 px-3.5 py-1.5 text-xs font-semibold text-[#f5a68e] transition hover:bg-[#eb6b47]/25 active:scale-[0.98]"
+                      >
+                        Review
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               {[0, 4, 5].map((r) => (

@@ -56,6 +56,12 @@ export interface DailyPick {
   completedAt?: string;
 }
 
+export interface UnfinishedSpin {
+  date: string; // YYYY-MM-DD of the pick
+  album: Album;
+  isBonus: boolean;
+}
+
 export interface ListenLog {
   id: string;
   date: string; // YYYY-MM-DD local date

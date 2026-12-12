@@ -10,7 +10,7 @@ import {
   setLocalUpdatedAt,
   type CloudSyncStatus,
 } from './lib/cloudSync';
-import { toLocalDateKey } from './lib/dates';
+import { diffDays, toLocalDateKey } from './lib/dates';
 import { isDeluxeEdition, normalizeAlbumTitle, pickDailyAlbum } from './lib/recommender';
 import {
   fetchCatalogAlbumTracks,
@@ -60,6 +60,7 @@ import {
   type DailyPick,
   type LengthFilter,
   type ListenLog,
+  type UnfinishedSpin,
 } from './types/models';
 
 export default function App() {
@@ -71,7 +72,9 @@ export default function App() {
   const [dailyPicks, setDailyPicks] = useState<DailyPick[]>([]);
   const [listenLogs, setListenLogs] = useState<ListenLog[]>([]);
   const [spotifyConnected, setSpotifyConnected] = useState(() => isSpotifyConnected());
-  const [showLogModal, setShowLogModal] = useState(false);
+  const [reviewTarget, setReviewTarget] = useState<{ albumId: string; pickDate: string } | null>(
+    null,
+  );
   const [loadingTracks, setLoadingTracks] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [todayKey, setTodayKey] = useState<string>(() => toLocalDateKey());
@@ -206,6 +209,52 @@ export default function App() {
   const streak = useMemo(
     () => calculateStreaks(listenLogs, todayKey, settings.vacationDates),
     [listenLogs, todayKey, settings.vacationDates],
+  );
+
+  const reviewAlbum = useMemo(
+    () => (reviewTarget ? albumsById.get(reviewTarget.albumId) ?? null : null),
+    [reviewTarget, albumsById],
+  );
+
+  // Past revealed spins (past 7 days) that were never logged, skipped, or marked heard
+  const unfinishedSpins = useMemo<UnfinishedSpin[]>(() => {
+    const loggedAlbumIds = new Set(listenLogs.map((l) => l.albumId));
+    const loggedDates = new Set(listenLogs.map((l) => l.date));
+    const seenAlbumIds = new Set<string>();
+    const results: UnfinishedSpin[] = [];
+
+    const recentPastPicks = dailyPicks
+      .filter((p) => {
+        if (!p.revealed || p.date >= todayKey) return false;
+        const age = diffDays(p.date, todayKey);
+        return age >= 1 && age <= 7;
+      })
+      .sort((a, b) => b.date.localeCompare(a.date));
+
+    for (const p of recentPastPicks) {
+      const candidateIds = [p.albumId, ...(p.bonusAlbumIds ?? [])];
+      const dayHasLog = loggedDates.has(p.date);
+      for (const id of candidateIds) {
+        if (!id || id === todayPick?.albumId || seenAlbumIds.has(id) || loggedAlbumIds.has(id)) {
+          continue;
+        }
+        const alb = albumsById.get(id);
+        if (!alb || alb.status !== 'unheard') continue;
+        seenAlbumIds.add(id);
+        results.push({
+          date: p.date,
+          album: alb,
+          isBonus: dayHasLog,
+        });
+      }
+    }
+
+    return results;
+  }, [dailyPicks, listenLogs, todayKey, todayPick?.albumId, albumsById]);
+
+  const yesterdayUnfinished = useMemo(
+    () => unfinishedSpins.find((s) => diffDays(s.date, todayKey) === 1) ?? null,
+    [unfinishedSpins, todayKey],
   );
 
   // Automatically record todayKey as a paused vacation day while Vacation Mode is active
@@ -612,30 +661,78 @@ export default function App() {
     }
   };
 
+  const handleOpenRetroReview = (spin: UnfinishedSpin) => {
+    setReviewTarget({ albumId: spin.album.id, pickDate: spin.date });
+
+    // Lazy-fetch tracklist if missing so the Standout Track dropdown populates automatically
+    if (spin.album.tracks.length === 0 && spin.album.source !== 'demo') {
+      void (async () => {
+        try {
+          const cat = await fetchCatalogAlbumTracks(spin.album);
+          if (cat && cat.tracks.length > 0) {
+            const updated: Album = {
+              ...spin.album,
+              tracks: cat.tracks,
+              durationMs: cat.durationMs || spin.album.durationMs,
+              totalTracks: cat.totalTracks || cat.tracks.length,
+              genres:
+                spin.album.genres.length === 0 ||
+                (spin.album.genres.length === 1 &&
+                  spin.album.genres[0].toLowerCase() === 'music')
+                  ? cat.genres.length > 0
+                    ? cat.genres
+                    : spin.album.genres
+                  : spin.album.genres,
+            };
+            await putAlbum(updated);
+            setAlbums((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+            return;
+          }
+
+          if (spotifyConnected && spin.album.id.startsWith('sp_')) {
+            const { tracks, durationMs, popularityScore } = await fetchSpotifyAlbumTracks(
+              settings.spotifyClientId,
+              spin.album,
+            );
+            const updated: Album = { ...spin.album, tracks, durationMs, popularityScore };
+            await putAlbum(updated);
+            setAlbums((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+          }
+        } catch {
+          // Non-fatal; user can still type standout track manually
+        }
+      })();
+    }
+  };
+
   const handleSaveListen = async (payload: {
     rating: number;
     favoriteTrack?: string;
     favoriteTrackId?: string;
     saveToGems: boolean;
     notes: string;
+    logDate?: string;
   }) => {
-    if (!todayPick || !todayAlbum) return;
-    const nowIso = new Date().toISOString();
-    const isBonus = Boolean(todayPick.completedAt);
+    const targetAlbum = reviewTarget ? albumsById.get(reviewTarget.albumId) ?? null : todayAlbum;
+    if (!targetAlbum) return;
 
-    const updatedAlbum: Album = { ...todayAlbum, status: 'listened' };
+    const nowIso = new Date().toISOString();
+    const effectiveDate = payload.logDate ?? reviewTarget?.pickDate ?? todayKey;
+    const isBonus = listenLogs.some((l) => l.date === effectiveDate);
+
+    const updatedAlbum: Album = { ...targetAlbum, status: 'listened' };
     await putAlbum(updatedAlbum);
     setAlbums((prev) => prev.map((a) => (a.id === updatedAlbum.id ? updatedAlbum : a)));
 
     const newLog: ListenLog = {
       id: `log_${Date.now()}`,
-      date: todayKey,
-      albumId: todayAlbum.id,
-      artistId: todayAlbum.artistId,
-      albumName: todayAlbum.name,
-      artistName: todayAlbum.artistName,
-      albumImageUrl: todayAlbum.imageUrl,
-      genres: todayAlbum.genres,
+      date: effectiveDate,
+      albumId: targetAlbum.id,
+      artistId: targetAlbum.artistId,
+      albumName: targetAlbum.name,
+      artistName: targetAlbum.artistName,
+      albumImageUrl: targetAlbum.imageUrl,
+      genres: targetAlbum.genres,
       rating: payload.rating,
       favoriteTrack: payload.favoriteTrack,
       notes: payload.notes,
@@ -643,20 +740,29 @@ export default function App() {
       createdAt: nowIso,
     };
     await putListenLog(newLog);
-    const nextLogs = [newLog, ...listenLogs];
+    const nextLogs = [newLog, ...listenLogs].sort(
+      (a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt),
+    );
     setListenLogs(nextLogs);
 
-    const updatedPick: DailyPick = {
-      ...todayPick,
-      completedAt: todayPick.completedAt ?? nowIso,
-    };
-    await putDailyPick(updatedPick);
-    setDailyPicks((prev) => prev.map((p) => (p.date === todayKey ? updatedPick : p)));
+    const matchingPick = dailyPicks.find((p) => p.date === effectiveDate);
+    if (matchingPick && !matchingPick.completedAt) {
+      const updatedPick: DailyPick = {
+        ...matchingPick,
+        completedAt: nowIso,
+      };
+      await putDailyPick(updatedPick);
+      setDailyPicks((prev) => prev.map((p) => (p.date === effectiveDate ? updatedPick : p)));
+    }
 
-    setShowLogModal(false);
+    setReviewTarget(null);
     const updatedStreak = calculateStreaks(nextLogs, todayKey, settings.vacationDates);
 
-    if (payload.saveToGems && (payload.favoriteTrackId || payload.favoriteTrack) && spotifyConnected) {
+    if (
+      payload.saveToGems &&
+      (payload.favoriteTrackId || payload.favoriteTrack) &&
+      spotifyConnected
+    ) {
       try {
         const { playlistId } = await addTrackToDailySpinGems(
           settings.spotifyClientId,
@@ -664,7 +770,7 @@ export default function App() {
           {
             id: payload.favoriteTrackId,
             name: payload.favoriteTrack,
-            artistName: todayAlbum.artistName,
+            artistName: targetAlbum.artistName,
           },
         );
         if (playlistId !== settings.gemsPlaylistId) {
@@ -897,12 +1003,13 @@ export default function App() {
       }
     }
 
-    if (target && target.date === todayKey && todayPick) {
-      const stillHasTodayLog = nextLogs.some((l) => l.date === todayKey);
-      if (!stillHasTodayLog && todayPick.completedAt) {
-        const updatedPick: DailyPick = { ...todayPick, completedAt: undefined };
+    if (target) {
+      const matchingPick = dailyPicks.find((p) => p.date === target.date);
+      const stillHasDateLog = nextLogs.some((l) => l.date === target.date);
+      if (matchingPick && !stillHasDateLog && matchingPick.completedAt) {
+        const updatedPick: DailyPick = { ...matchingPick, completedAt: undefined };
         await putDailyPick(updatedPick);
-        setDailyPicks((prev) => prev.map((p) => (p.date === todayKey ? updatedPick : p)));
+        setDailyPicks((prev) => prev.map((p) => (p.date === target.date ? updatedPick : p)));
       }
     }
     showToast('Journal entry deleted.');
@@ -1045,6 +1152,7 @@ export default function App() {
             pick={todayPick}
             album={todayAlbum}
             todayLogs={todayLogs}
+            yesterdayUnfinished={yesterdayUnfinished}
             settings={settings}
             streak={streak}
             artistCount={artists.length}
@@ -1053,7 +1161,12 @@ export default function App() {
             onReroll={handleReroll}
             onAlreadyHeard={handleAlreadyHeard}
             onSkip={handleSkip}
-            onOpenLogModal={() => setShowLogModal(true)}
+            onOpenLogModal={() => {
+              if (todayAlbum) {
+                setReviewTarget({ albumId: todayAlbum.id, pickDate: todayKey });
+              }
+            }}
+            onReviewUnfinished={handleOpenRetroReview}
             onToggleTrackCheck={handleToggleTrackCheck}
             onBonusSpin={handleBonusSpin}
             onChangeLengthFilter={handleChangeLengthFilter}
@@ -1084,8 +1197,10 @@ export default function App() {
           <HistoryPage
             streak={streak}
             logs={listenLogs}
+            unfinishedSpins={unfinishedSpins}
             todayKey={todayKey}
             onDeleteLog={handleDeleteLog}
+            onReviewUnfinished={handleOpenRetroReview}
           />
         )}
 
@@ -1113,12 +1228,15 @@ export default function App() {
         artistCount={artists.length}
       />
 
-      {showLogModal && todayAlbum && (
+      {reviewTarget && reviewAlbum && (
         <CompleteListenModal
-          album={todayAlbum}
+          key={`${reviewTarget.albumId}-${reviewTarget.pickDate}`}
+          album={reviewAlbum}
+          pickDate={reviewTarget.pickDate}
+          todayKey={todayKey}
           spotifyConnected={spotifyConnected}
           defaultSaveToGems={settings.autoSaveGems}
-          onClose={() => setShowLogModal(false)}
+          onClose={() => setReviewTarget(null)}
           onSave={handleSaveListen}
         />
       )}

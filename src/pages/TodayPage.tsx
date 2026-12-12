@@ -35,6 +35,7 @@ import type {
   LengthFilter,
   ListenLog,
   StreakState,
+  UnfinishedSpin,
 } from '../types/models';
 
 const EMPTY_PREVIEWS: AlbumPreviews = { byTitle: {}, byId: {} };
@@ -48,6 +49,7 @@ interface TodayPageProps {
   pick: DailyPick | null;
   album: Album | null;
   todayLogs: ListenLog[];
+  yesterdayUnfinished?: UnfinishedSpin | null;
   settings: AppSettings;
   streak: StreakState;
   artistCount: number;
@@ -57,6 +59,7 @@ interface TodayPageProps {
   onAlreadyHeard: () => void;
   onSkip: () => void;
   onOpenLogModal: () => void;
+  onReviewUnfinished?: (spin: UnfinishedSpin) => void;
   onToggleTrackCheck: (trackId: string) => void;
   onBonusSpin: () => void;
   onChangeLengthFilter: (filter: LengthFilter) => void;
@@ -76,6 +79,7 @@ export function TodayPage({
   pick,
   album,
   todayLogs,
+  yesterdayUnfinished,
   settings,
   streak,
   artistCount,
@@ -85,6 +89,7 @@ export function TodayPage({
   onAlreadyHeard,
   onSkip,
   onOpenLogModal,
+  onReviewUnfinished,
   onToggleTrackCheck,
   onBonusSpin,
   onChangeLengthFilter,
@@ -342,6 +347,49 @@ export function TodayPage({
           </div>
         ))}
       </div>
+
+      {yesterdayUnfinished && onReviewUnfinished && (
+        <div className="mt-5 flex items-center gap-3 border-t border-white/[0.08] pt-4">
+          {yesterdayUnfinished.album.imageUrl ? (
+            <img
+              src={yesterdayUnfinished.album.imageUrl}
+              alt={yesterdayUnfinished.album.name}
+              className="h-11 w-11 shrink-0 rounded-xl object-cover ring-1 ring-white/[0.10]"
+            />
+          ) : (
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.05]">
+              <Disc3 className="h-5 w-5 text-[#7c766e]" />
+            </div>
+          )}
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <p className="font-meta text-[10px] font-medium uppercase tracking-[0.14em] text-[#e8a838]">
+                Unfinished from Yesterday
+              </p>
+              {yesterdayUnfinished.isBonus && (
+                <span className="font-meta rounded-full bg-[#e8a838]/15 px-1.5 py-0.5 text-[9px] font-medium text-[#e8a838]">
+                  Bonus
+                </span>
+              )}
+            </div>
+            <p className="font-display mt-0.5 truncate text-base leading-tight text-[#f5f2eb]">
+              {yesterdayUnfinished.album.name}
+            </p>
+            <p className="truncate text-xs text-[#7c766e]">
+              {yesterdayUnfinished.album.artistName}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onReviewUnfinished(yesterdayUnfinished)}
+            className="shrink-0 rounded-full border border-[#eb6b47]/50 bg-[#eb6b47]/15 px-3.5 py-1.5 text-xs font-semibold text-[#f5a68e] transition hover:bg-[#eb6b47]/25 active:scale-[0.98]"
+          >
+            Review
+          </button>
+        </div>
+      )}
     </section>
   );
 

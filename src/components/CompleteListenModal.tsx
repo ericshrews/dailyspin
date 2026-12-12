@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Disc3, X } from 'lucide-react';
+import { Calendar, Disc3, X } from 'lucide-react';
+import { diffDays, formatReadableDate } from '../lib/dates';
 import type { Album } from '../types/models';
 
 const VIBE_TAGS = [
@@ -27,6 +28,8 @@ interface CompleteListenModalProps {
   album: Album;
   spotifyConnected: boolean;
   defaultSaveToGems: boolean;
+  pickDate?: string;
+  todayKey?: string;
   initialRating?: number;
   initialFavoriteTrack?: string;
   initialNotes?: string;
@@ -38,6 +41,7 @@ interface CompleteListenModalProps {
     favoriteTrackId?: string;
     saveToGems: boolean;
     notes: string;
+    logDate?: string;
   }) => void;
 }
 
@@ -45,13 +49,17 @@ export function CompleteListenModal({
   album,
   spotifyConnected,
   defaultSaveToGems,
+  pickDate,
+  todayKey,
   initialRating = 4,
   initialFavoriteTrack = '',
   initialNotes = '',
-  submitLabel = 'Complete Today’s Ritual',
+  submitLabel,
   onClose,
   onSave,
 }: CompleteListenModalProps) {
+  const isRetroactive = Boolean(pickDate && todayKey && pickDate !== todayKey);
+  const [logDate, setLogDate] = useState<string>(pickDate ?? todayKey ?? '');
   const [rating, setRating] = useState<number>(initialRating);
   const [favoriteTrack, setFavoriteTrack] = useState<string>(initialFavoriteTrack);
   const [saveToGems, setSaveToGems] = useState<boolean>(defaultSaveToGems);
@@ -83,8 +91,19 @@ export function CompleteListenModal({
       favoriteTrackId: selectedTrackObj?.id,
       saveToGems: Boolean(saveToGems && spotifyConnected && favoriteTrack.trim()),
       notes: `${vibePrefix}${notes.trim()}`.trim(),
+      logDate: logDate || undefined,
     });
   };
+
+  const resolvedSubmitLabel =
+    submitLabel ?? (isRetroactive ? 'Save Retroactive Review' : 'Complete Today’s Ritual');
+
+  const pastDateLabel =
+    pickDate && todayKey
+      ? diffDays(pickDate, todayKey) === 1
+        ? `Yesterday (${formatReadableDate(pickDate)})`
+        : formatReadableDate(pickDate)
+      : '';
 
   return (
     <div
@@ -116,7 +135,9 @@ export function CompleteListenModal({
               </div>
             )}
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-[#eb6b47]">Complete Spin</p>
+              <p className="text-xs font-semibold text-[#eb6b47]">
+                {isRetroactive ? 'Retroactive Review' : 'Complete Spin'}
+              </p>
               <h3 className="font-display truncate text-xl text-[#f5f2eb]">{album.name}</h3>
               <p className="truncate text-xs text-[#7c766e]">{album.artistName}</p>
             </div>
@@ -132,6 +153,39 @@ export function CompleteListenModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Date Selector (only for retroactive reviews) */}
+          {isRetroactive && pickDate && todayKey && (
+            <div>
+              <label className="font-meta mb-2 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-[#7c766e]">
+                <Calendar className="h-3.5 w-3.5 text-[#e8a838]" />
+                Log Date
+              </label>
+              <div className="grid grid-cols-2 gap-1.5 rounded-full border border-white/[0.08] bg-[#09080c] p-1">
+                <button
+                  type="button"
+                  onClick={() => setLogDate(pickDate)}
+                  className={`truncate rounded-full px-2.5 py-1.5 text-xs font-semibold transition ${
+                    logDate === pickDate
+                      ? 'bg-[#e8a838]/20 text-[#f3ca7c]'
+                      : 'text-[#7c766e] hover:text-[#c7c0b6]'
+                  }`}
+                >
+                  {pastDateLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLogDate(todayKey)}
+                  className={`truncate rounded-full px-2.5 py-1.5 text-xs font-semibold transition ${
+                    logDate === todayKey
+                      ? 'bg-[#eb6b47]/20 text-[#f5a68e]'
+                      : 'text-[#7c766e] hover:text-[#c7c0b6]'
+                  }`}
+                >
+                  Today
+                </button>
+              </div>
+            </div>
+          )}
           {/* Frameless Glowing Rating Stars + Live Verdict */}
           <div>
             <div className="mb-2 flex items-baseline justify-between">
@@ -270,7 +324,7 @@ export function CompleteListenModal({
             type="submit"
             className="w-full rounded-full bg-[#eb6b47] py-3.5 text-sm font-semibold text-[#fcfbf7] shadow-lg shadow-[#eb6b47]/20 transition hover:brightness-105 active:scale-[0.98]"
           >
-            {submitLabel}
+            {resolvedSubmitLabel}
           </button>
           <p className="font-display text-center text-xs italic text-[#7c766e]">
             Every album is a vote for deeper listening.
