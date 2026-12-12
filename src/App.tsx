@@ -216,7 +216,8 @@ export default function App() {
     [reviewTarget, albumsById],
   );
 
-  // Past revealed spins (past 7 days) that were never logged, skipped, or marked heard
+  // Past revealed Bonus Spins (past 7 days) from days where the primary spin was already completed
+  // Primary spins must be reviewed before midnight to preserve streak integrity.
   const unfinishedSpins = useMemo<UnfinishedSpin[]>(() => {
     const loggedAlbumIds = new Set(listenLogs.map((l) => l.albumId));
     const loggedDates = new Set(listenLogs.map((l) => l.date));
@@ -226,6 +227,7 @@ export default function App() {
     const recentPastPicks = dailyPicks
       .filter((p) => {
         if (!p.revealed || p.date >= todayKey) return false;
+        if (!loggedDates.has(p.date)) return false;
         const age = diffDays(p.date, todayKey);
         return age >= 1 && age <= 7;
       })
@@ -233,7 +235,6 @@ export default function App() {
 
     for (const p of recentPastPicks) {
       const candidateIds = [p.albumId, ...(p.bonusAlbumIds ?? [])];
-      const dayHasLog = loggedDates.has(p.date);
       for (const id of candidateIds) {
         if (!id || id === todayPick?.albumId || seenAlbumIds.has(id) || loggedAlbumIds.has(id)) {
           continue;
@@ -244,7 +245,7 @@ export default function App() {
         results.push({
           date: p.date,
           album: alb,
-          isBonus: dayHasLog,
+          isBonus: true,
         });
       }
     }
@@ -711,14 +712,14 @@ export default function App() {
     favoriteTrackId?: string;
     saveToGems: boolean;
     notes: string;
-    logDate?: string;
   }) => {
     const targetAlbum = reviewTarget ? albumsById.get(reviewTarget.albumId) ?? null : todayAlbum;
     if (!targetAlbum) return;
 
     const nowIso = new Date().toISOString();
-    const effectiveDate = payload.logDate ?? reviewTarget?.pickDate ?? todayKey;
-    const isBonus = listenLogs.some((l) => l.date === effectiveDate);
+    const effectiveDate = reviewTarget?.pickDate ?? todayKey;
+    const isRetroactiveBonus = effectiveDate !== todayKey;
+    const isBonus = isRetroactiveBonus || listenLogs.some((l) => l.date === effectiveDate);
 
     const updatedAlbum: Album = { ...targetAlbum, status: 'listened' };
     await putAlbum(updatedAlbum);
@@ -745,18 +746,23 @@ export default function App() {
     );
     setListenLogs(nextLogs);
 
-    const matchingPick = dailyPicks.find((p) => p.date === effectiveDate);
-    if (matchingPick && !matchingPick.completedAt) {
-      const updatedPick: DailyPick = {
-        ...matchingPick,
-        completedAt: nowIso,
-      };
-      await putDailyPick(updatedPick);
-      setDailyPicks((prev) => prev.map((p) => (p.date === effectiveDate ? updatedPick : p)));
+    if (!isRetroactiveBonus) {
+      const matchingPick = dailyPicks.find((p) => p.date === effectiveDate);
+      if (matchingPick && !matchingPick.completedAt) {
+        const updatedPick: DailyPick = {
+          ...matchingPick,
+          completedAt: nowIso,
+        };
+        await putDailyPick(updatedPick);
+        setDailyPicks((prev) => prev.map((p) => (p.date === effectiveDate ? updatedPick : p)));
+      }
     }
 
     setReviewTarget(null);
     const updatedStreak = calculateStreaks(nextLogs, todayKey, settings.vacationDates);
+    const loggedPrefix = isRetroactiveBonus
+      ? 'Bonus spin logged'
+      : `Logged (${updatedStreak.currentStreak}d streak)`;
 
     if (
       payload.saveToGems &&
@@ -779,23 +785,27 @@ export default function App() {
           await saveSettings(nextSettings);
         }
         showToast(
-          `Logged (${updatedStreak.currentStreak}d streak) & added "${payload.favoriteTrack}" to DailySpin Gems!`,
+          `${loggedPrefix} & added "${payload.favoriteTrack}" to DailySpin Gems!`,
         );
         return;
       } catch (err) {
         if (err instanceof Error && err.message === 'NEEDS_PLAYLIST_SCOPE') {
           showToast(
-            `Logged (${updatedStreak.currentStreak}d streak)! Reconnect Spotify in Settings once to enable DailySpin Gems.`,
+            `${loggedPrefix}! Reconnect Spotify in Settings once to enable DailySpin Gems.`,
           );
           return;
         }
         const detail = err instanceof Error ? err.message : 'Could not update playlist.';
-        showToast(`Logged (${updatedStreak.currentStreak}d streak), but Gems sync failed: ${detail}`);
+        showToast(`${loggedPrefix}, but Gems sync failed: ${detail}`);
         return;
       }
     }
 
-    showToast(`Logged! ${updatedStreak.currentStreak}-day listening streak active.`);
+    showToast(
+      isRetroactiveBonus
+        ? 'Bonus spin logged to your journal!'
+        : `Logged! ${updatedStreak.currentStreak}-day listening streak active.`,
+    );
   };
 
   const handleBonusSpin = async () => {

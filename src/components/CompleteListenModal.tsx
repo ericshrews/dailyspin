@@ -41,7 +41,6 @@ interface CompleteListenModalProps {
     favoriteTrackId?: string;
     saveToGems: boolean;
     notes: string;
-    logDate?: string;
   }) => void;
 }
 
@@ -59,7 +58,6 @@ export function CompleteListenModal({
   onSave,
 }: CompleteListenModalProps) {
   const isRetroactive = Boolean(pickDate && todayKey && pickDate !== todayKey);
-  const [logDate, setLogDate] = useState<string>(pickDate ?? todayKey ?? '');
   const [rating, setRating] = useState<number>(initialRating);
   const [favoriteTrack, setFavoriteTrack] = useState<string>(initialFavoriteTrack);
   const [saveToGems, setSaveToGems] = useState<boolean>(defaultSaveToGems);
@@ -91,12 +89,11 @@ export function CompleteListenModal({
       favoriteTrackId: selectedTrackObj?.id,
       saveToGems: Boolean(saveToGems && spotifyConnected && favoriteTrack.trim()),
       notes: `${vibePrefix}${notes.trim()}`.trim(),
-      logDate: logDate || undefined,
     });
   };
 
   const resolvedSubmitLabel =
-    submitLabel ?? (isRetroactive ? 'Save Retroactive Review' : 'Complete Today’s Ritual');
+    submitLabel ?? (isRetroactive ? 'Save Bonus Review' : 'Complete Today’s Ritual');
 
   const pastDateLabel =
     pickDate && todayKey
@@ -135,8 +132,12 @@ export function CompleteListenModal({
               </div>
             )}
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-[#eb6b47]">
-                {isRetroactive ? 'Retroactive Review' : 'Complete Spin'}
+              <p
+                className={`text-xs font-semibold ${
+                  isRetroactive ? 'text-[#e8a838]' : 'text-[#eb6b47]'
+                }`}
+              >
+                {isRetroactive ? 'Bonus Spin Review' : 'Complete Spin'}
               </p>
               <h3 className="font-display truncate text-xl text-[#f5f2eb]">{album.name}</h3>
               <p className="truncate text-xs text-[#7c766e]">{album.artistName}</p>
@@ -153,37 +154,14 @@ export function CompleteListenModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Date Selector (only for retroactive reviews) */}
+          {/* Fixed Original Spin Date Notice (bonus spins never alter streaks) */}
           {isRetroactive && pickDate && todayKey && (
-            <div>
-              <label className="font-meta mb-2 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-[#7c766e]">
-                <Calendar className="h-3.5 w-3.5 text-[#e8a838]" />
-                Log Date
-              </label>
-              <div className="grid grid-cols-2 gap-1.5 rounded-full border border-white/[0.08] bg-[#09080c] p-1">
-                <button
-                  type="button"
-                  onClick={() => setLogDate(pickDate)}
-                  className={`truncate rounded-full px-2.5 py-1.5 text-xs font-semibold transition ${
-                    logDate === pickDate
-                      ? 'bg-[#e8a838]/20 text-[#f3ca7c]'
-                      : 'text-[#7c766e] hover:text-[#c7c0b6]'
-                  }`}
-                >
-                  {pastDateLabel}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLogDate(todayKey)}
-                  className={`truncate rounded-full px-2.5 py-1.5 text-xs font-semibold transition ${
-                    logDate === todayKey
-                      ? 'bg-[#eb6b47]/20 text-[#f5a68e]'
-                      : 'text-[#7c766e] hover:text-[#c7c0b6]'
-                  }`}
-                >
-                  Today
-                </button>
-              </div>
+            <div className="flex items-center gap-2 rounded-2xl border border-[#e8a838]/25 bg-[#e8a838]/[0.08] px-3.5 py-2.5 text-xs text-[#f3ca7c]">
+              <Calendar className="h-3.5 w-3.5 shrink-0 text-[#e8a838]" />
+              <span>
+                Logs as a bonus spin for <strong className="font-semibold">{pastDateLabel}</strong>{' '}
+                · doesn&apos;t affect streaks
+              </span>
             </div>
           )}
           {/* Frameless Glowing Rating Stars + Live Verdict */}

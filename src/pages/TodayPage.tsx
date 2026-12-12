@@ -363,16 +363,9 @@ export function TodayPage({
           )}
 
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <p className="font-meta text-[10px] font-medium uppercase tracking-[0.14em] text-[#e8a838]">
-                Unfinished from Yesterday
-              </p>
-              {yesterdayUnfinished.isBonus && (
-                <span className="font-meta rounded-full bg-[#e8a838]/15 px-1.5 py-0.5 text-[9px] font-medium text-[#e8a838]">
-                  Bonus
-                </span>
-              )}
-            </div>
+            <p className="font-meta text-[10px] font-medium uppercase tracking-[0.14em] text-[#e8a838]">
+              Unfinished Bonus Spin · Yesterday
+            </p>
             <p className="font-display mt-0.5 truncate text-base leading-tight text-[#f5f2eb]">
               {yesterdayUnfinished.album.name}
             </p>

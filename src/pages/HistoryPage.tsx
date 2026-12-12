@@ -434,7 +434,7 @@ export function HistoryPage({
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-meta text-[11px] font-medium uppercase tracking-[0.14em] text-[#e8a838]">
-                  Unfinished Spins
+                  Unfinished Bonus Spins
                 </h2>
                 <span className="font-meta text-[11px] text-[#7c766e]">Past 7 days</span>
               </div>
