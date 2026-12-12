@@ -34,24 +34,35 @@ export async function fetchLinerNotes(
   }
 }
 
+export interface AlbumPreviews {
+  byTitle: Record<string, string>;
+  byId: Record<string, string>;
+}
+
 export async function fetchAlbumPreviews(
   albumName: string,
   artistName: string,
   albumId?: string,
-): Promise<Record<string, string>> {
+): Promise<AlbumPreviews> {
   try {
-    const params = new URLSearchParams({ album: albumName, artist: artistName });
+    const params = new URLSearchParams({ album: albumName, artist: artistName, v: '2' });
     if (albumId && albumId.startsWith('dz_')) {
       params.set('id', albumId);
     }
-    const res = await fetch(`/api/previews?${params.toString()}`);
-    if (!res.ok) return {};
+    const res = await fetch(`/api/previews?${params.toString()}`, { cache: 'no-store' });
+    if (!res.ok) return { byTitle: {}, byId: {} };
     const contentType = res.headers.get('content-type') ?? '';
-    if (!contentType.includes('application/json')) return {};
-    const data = (await res.json()) as { previewsByTitle?: Record<string, string> };
-    return data.previewsByTitle ?? {};
+    if (!contentType.includes('application/json')) return { byTitle: {}, byId: {} };
+    const data = (await res.json()) as {
+      previewsByTitle?: Record<string, string>;
+      previewsById?: Record<string, string>;
+    };
+    return {
+      byTitle: data.previewsByTitle ?? {},
+      byId: data.previewsById ?? {},
+    };
   } catch {
-    return {};
+    return { byTitle: {}, byId: {} };
   }
 }
 

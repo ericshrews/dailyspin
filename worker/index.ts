@@ -43,6 +43,8 @@ function jsonResponse(body: unknown, status = 200, cached = false): Response {
 
 function normalizeTitle(str: string): string {
   return str
+    .replace(/[’‘`]/g, "'")
+    .replace(/[“”]/g, '"')
     .replace(
       /\s*(\(|\[|-)\s*(\d+(st|nd|rd|th)?\s+)?(deluxe|super deluxe|expanded|remaster(ed)?|anniversary|special|collector'?s?|bonus track|edition|version|feat\.?|ft\.?)[^)\]]*(\)|\])?/gi,
       '',
@@ -183,13 +185,15 @@ async function handlePopularity(url: URL): Promise<Response> {
 
 /**
  * 30-second MP3 track previews for an album via Deezer public API.
+ * NOTE: Deezer signed preview URLs (`hdnea=exp=...`) expire after ~15 minutes,
+ * so this endpoint MUST return `Cache-Control: no-store` (cached=false).
  */
 async function handlePreviews(url: URL): Promise<Response> {
   const rawId = url.searchParams.get('id')?.trim().replace(/^dz_/, '');
   const albumName = url.searchParams.get('album')?.trim();
   const artistName = url.searchParams.get('artist')?.trim();
   if (!rawId && (!albumName || !artistName)) {
-    return jsonResponse({ previewsByTitle: {} }, 200, true);
+    return jsonResponse({ previewsByTitle: {}, previewsById: {} }, 200, false);
   }
 
   try {
@@ -197,10 +201,11 @@ async function handlePreviews(url: URL): Promise<Response> {
 
     if (!deezerAlbumId && albumName && artistName) {
       const cleanAlbum = normalizeTitle(albumName);
-      const query = `artist:"${artistName}" album:"${cleanAlbum}"`;
+      const wantDeluxe = /\b(deluxe|expanded|complete|anniversary)\b/i.test(albumName);
+      const query = `artist:"${artistName}" album:"${wantDeluxe ? albumName : cleanAlbum}"`;
       let searchJson = await deezerFetchJson<{
         data?: Array<{ id: number; title: string; artist?: { name?: string } }>;
-      }>(`https://api.deezer.com/search/album?q=${encodeURIComponent(query)}&limit=5`);
+      }>(`https://api.deezer.com/search/album?q=${encodeURIComponent(query)}&limit=8`);
 
       let matches = searchJson?.data ?? [];
 
@@ -209,43 +214,55 @@ async function handlePreviews(url: URL): Promise<Response> {
         searchJson = await deezerFetchJson<{
           data?: Array<{ id: number; title: string; artist?: { name?: string } }>;
         }>(
-          `https://api.deezer.com/search/album?q=${encodeURIComponent(`${cleanAlbum} ${artistName}`)}&limit=5`,
+          `https://api.deezer.com/search/album?q=${encodeURIComponent(`${cleanAlbum} ${artistName}`)}&limit=8`,
         );
         matches = searchJson?.data ?? [];
       }
 
+      const artistMatches = matches.filter(
+        (m) => (m.artist?.name ?? '').toLowerCase() === artistName.toLowerCase(),
+      );
+      const pool = artistMatches.length > 0 ? artistMatches : matches;
       const best =
-        matches.find(
-          (m) =>
-            normalizeTitle(m.title) === cleanAlbum &&
-            (m.artist?.name ?? '').toLowerCase() === artistName.toLowerCase(),
-        ) ?? matches[0];
+        (wantDeluxe
+          ? pool.find(
+              (m) =>
+                normalizeTitle(m.title) === cleanAlbum &&
+                /\b(deluxe|expanded|complete|anniversary)\b/i.test(m.title),
+            )
+          : undefined) ??
+        pool.find((m) => normalizeTitle(m.title) === cleanAlbum) ??
+        pool[0];
       deezerAlbumId = best?.id ?? null;
     }
 
     if (!deezerAlbumId) {
-      return jsonResponse({ previewsByTitle: {} }, 200, true);
+      return jsonResponse({ previewsByTitle: {}, previewsById: {} }, 200, false);
     }
 
     const tracksJson = await deezerFetchJson<{
-      data?: Array<{ title: string; preview?: string }>;
-    }>(`https://api.deezer.com/album/${deezerAlbumId}/tracks?limit=50`);
+      data?: Array<{ id: number; title: string; preview?: string }>;
+    }>(`https://api.deezer.com/album/${deezerAlbumId}/tracks?limit=100`);
     if (!tracksJson) {
-      return jsonResponse({ previewsByTitle: {} });
+      return jsonResponse({ previewsByTitle: {}, previewsById: {} }, 200, false);
     }
 
     const previewsByTitle: Record<string, string> = {};
+    const previewsById: Record<string, string> = {};
     for (const t of tracksJson.data ?? []) {
       if (!t.preview) continue;
+      if (t.id) {
+        previewsById[`dz_${t.id}`] = t.preview;
+      }
       const key = normalizeTitle(t.title);
       if (key && !previewsByTitle[key]) {
         previewsByTitle[key] = t.preview;
       }
     }
 
-    return jsonResponse({ previewsByTitle }, 200, true);
+    return jsonResponse({ previewsByTitle, previewsById }, 200, false);
   } catch {
-    return jsonResponse({ previewsByTitle: {} });
+    return jsonResponse({ previewsByTitle: {}, previewsById: {} }, 200, false);
   }
 }
 

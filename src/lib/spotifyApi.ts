@@ -1,6 +1,6 @@
 import type { Album, Artist, TrackSummary } from '../types/models';
 import { fetchMusicBrainzGenres } from './enrichmentApi';
-import { deduplicateAlbums, normalizeAlbumTitle } from './recommender';
+import { deduplicateAlbums, isDeluxeEdition, normalizeAlbumTitle } from './recommender';
 import { getValidSpotifyToken } from './spotifyAuth';
 
 const API_BASE = 'https://api.spotify.com/v1';
@@ -569,49 +569,92 @@ function stripEpSuffix(title: string): string {
 
 /**
  * Resolves a Deezer-catalog album, EP, or single to its exact Spotify /album/{id} URL
- * (1–2 lightweight calls on demand, cached in IndexedDB).
+ * (1–2 lightweight calls on demand, cached in IndexedDB), preserving Deluxe/Expanded editions.
  */
 export async function resolveSpotifyAlbumUrl(
   clientId: string,
   albumName: string,
   artistName: string,
+  preferDeluxe = true,
 ): Promise<string | null> {
   try {
     const cleanTitle = stripEpSuffix(albumName) || normalizeAlbumTitle(albumName);
     const artistLower = artistName.toLowerCase();
+    const albumLower = albumName.trim().toLowerCase();
+    const explicitlyDeluxe = isDeluxeEdition(albumName);
 
-    const pickMatch = (items: SpotifyAlbumRaw[]): SpotifyAlbumRaw | undefined =>
-      items.find(
-        (a) =>
-          stripEpSuffix(a.name) === cleanTitle &&
-          (a.artists ?? []).some((ar) => ar.name.toLowerCase() === artistLower),
-      ) ??
-      items.find(
-        (a) =>
-          (stripEpSuffix(a.name).includes(cleanTitle) ||
-            cleanTitle.includes(stripEpSuffix(a.name))) &&
-          (a.artists ?? []).some((ar) => ar.name.toLowerCase() === artistLower),
-      ) ??
-      items.find((a) =>
-        (a.artists ?? []).some((ar) => ar.name.toLowerCase() === artistLower),
+    const scoreCandidate = (a: SpotifyAlbumRaw): number => {
+      const hasArtist = (a.artists ?? []).some((ar) => ar.name.toLowerCase() === artistLower);
+      if (!hasArtist) return -1;
+
+      const candTitle = stripEpSuffix(a.name);
+      const exactCanonical = candTitle === cleanTitle;
+      const partialCanonical =
+        !exactCanonical && (candTitle.includes(cleanTitle) || cleanTitle.includes(candTitle));
+
+      let score = exactCanonical ? 1000 : partialCanonical ? 400 : 100;
+      const candIsDeluxe = isDeluxeEdition(a.name);
+
+      if (explicitlyDeluxe) {
+        if (candIsDeluxe) score += 800;
+        if (a.name.trim().toLowerCase() === albumLower) score += 300;
+      } else if (preferDeluxe) {
+        if (candIsDeluxe) score += 150;
+      } else {
+        if (!candIsDeluxe) score += 150;
+      }
+
+      // Among otherwise equal matches, prefer the fuller release (e.g. Deluxe / more tracks)
+      score += Math.min(80, a.total_tracks ?? 0);
+      return score;
+    };
+
+    const pickBest = (items: SpotifyAlbumRaw[]): SpotifyAlbumRaw | undefined => {
+      let best: SpotifyAlbumRaw | undefined;
+      let bestScore = -1;
+      for (const item of items) {
+        const s = scoreCandidate(item);
+        if (s > bestScore) {
+          bestScore = s;
+          best = item;
+        }
+      }
+      return bestScore >= 0 ? best : undefined;
+    };
+
+    const collected: SpotifyAlbumRaw[] = [];
+
+    // 1. If the album is explicitly a Deluxe/Expanded edition, search with the full edition title first
+    if (explicitlyDeluxe) {
+      const deluxeRes = await spotifyFetch<{ albums?: { items: SpotifyAlbumRaw[] } }>(
+        clientId,
+        `/search?type=album&limit=10&q=${encodeURIComponent(`${albumName} ${artistName}`)}`,
       );
+      collected.push(...(deluxeRes.albums?.items ?? []));
+      const deluxeHit = pickBest(collected);
+      if (deluxeHit && isDeluxeEdition(deluxeHit.name)) {
+        return deluxeHit.external_urls?.spotify ?? `https://open.spotify.com/album/${deluxeHit.id}`;
+      }
+    }
 
-    // 1. Strict fielded search (fast & exact for most albums and EPs)
+    // 2. Strict fielded search on canonical title + artist (limit=10 catches both standard & deluxe)
     const strictQuery = `album:"${cleanTitle}" artist:"${artistName}"`;
     const strictRes = await spotifyFetch<{ albums?: { items: SpotifyAlbumRaw[] } }>(
       clientId,
-      `/search?type=album&limit=5&q=${encodeURIComponent(strictQuery)}`,
+      `/search?type=album&limit=10&q=${encodeURIComponent(strictQuery)}`,
     );
-    let exact = pickMatch(strictRes.albums?.items ?? []);
+    collected.push(...(strictRes.albums?.items ?? []));
+    let exact = pickBest(collected);
 
-    // 2. Broader fallback for EPs/singles whose title punctuation differs on Spotify
+    // 3. Broader fallback for EPs/singles whose title punctuation differs on Spotify
     if (!exact) {
       const broadQuery = `${cleanTitle} ${artistName}`;
       const broadRes = await spotifyFetch<{ albums?: { items: SpotifyAlbumRaw[] } }>(
         clientId,
-        `/search?type=album&limit=5&q=${encodeURIComponent(broadQuery)}`,
+        `/search?type=album&limit=10&q=${encodeURIComponent(broadQuery)}`,
       );
-      exact = pickMatch(broadRes.albums?.items ?? []);
+      collected.push(...(broadRes.albums?.items ?? []));
+      exact = pickBest(collected);
     }
 
     if (!exact) return null;

@@ -24,6 +24,7 @@ import {
 import {
   fetchAlbumPreviews,
   fetchLinerNotes,
+  type AlbumPreviews,
   type LinerNotes,
 } from '../lib/enrichmentApi';
 import { capitalizeGenre, normalizeAlbumTitle } from '../lib/recommender';
@@ -35,6 +36,12 @@ import type {
   ListenLog,
   StreakState,
 } from '../types/models';
+
+const EMPTY_PREVIEWS: AlbumPreviews = { byTitle: {}, byId: {} };
+
+function normalizePreviewKey(title: string): string {
+  return normalizeAlbumTitle(title.replace(/[’‘`]/g, "'").replace(/[“”]/g, '"'));
+}
 
 interface TodayPageProps {
   todayKey: string;
@@ -89,7 +96,7 @@ export function TodayPage({
   const [subTab, setSubTab] = useState<'tracklist' | 'notes'>('tracklist');
   const [palette, setPalette] = useState<AlbumPalette>(DEFAULT_PALETTE);
   const [linerNotes, setLinerNotes] = useState<LinerNotes | null>(null);
-  const [previewsByTitle, setPreviewsByTitle] = useState<Record<string, string>>({});
+  const [previews, setPreviews] = useState<AlbumPreviews>(EMPTY_PREVIEWS);
   const [playingTrackId, setPlayingTrackId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -116,22 +123,22 @@ export function TodayPage({
     };
   }, [album?.id]);
 
-  // Lazy-fetch Wikipedia Liner Notes & Deezer 30-second track previews once revealed
+  // Lazy-fetch Wikipedia Liner Notes & fresh Deezer 30-second track previews once revealed
   useEffect(() => {
     if (!album || !pick?.revealed) {
       setLinerNotes(null);
-      setPreviewsByTitle({});
+      setPreviews(EMPTY_PREVIEWS);
       return;
     }
     let cancelled = false;
     setLinerNotes(null);
-    setPreviewsByTitle({});
+    setPreviews(EMPTY_PREVIEWS);
 
     fetchLinerNotes(album.name, album.artistName).then((notes) => {
       if (!cancelled) setLinerNotes(notes);
     });
-    fetchAlbumPreviews(album.name, album.artistName, album.id).then((previews) => {
-      if (!cancelled) setPreviewsByTitle(previews);
+    fetchAlbumPreviews(album.name, album.artistName, album.id).then((fresh) => {
+      if (!cancelled) setPreviews(fresh);
     });
 
     return () => {
@@ -139,21 +146,61 @@ export function TodayPage({
     };
   }, [album?.id, album?.name, album?.artistName, pick?.revealed]);
 
-  const handleTogglePreview = (trackId: string, previewUrl: string) => {
-    if (playingTrackId === trackId && audioRef.current) {
-      audioRef.current.pause();
-      setPlayingTrackId(null);
-      return;
-    }
+  const playPreviewUrl = (
+    trackId: string,
+    trackName: string,
+    previewUrl: string,
+    allowRefresh: boolean,
+  ) => {
     if (audioRef.current) {
       audioRef.current.pause();
     }
     const audio = new Audio(previewUrl);
     audio.onended = () => setPlayingTrackId(null);
-    audio.onerror = () => setPlayingTrackId(null);
+    audio.onerror = () => {
+      if (allowRefresh && album) {
+        // Deezer signed preview URLs expire after ~15m; fetch fresh URLs once and retry
+        void fetchAlbumPreviews(album.name, album.artistName, album.id).then((fresh) => {
+          setPreviews(fresh);
+          const refreshedUrl =
+            fresh.byId[trackId] ?? fresh.byTitle[normalizePreviewKey(trackName)];
+          if (refreshedUrl && refreshedUrl !== previewUrl) {
+            playPreviewUrl(trackId, trackName, refreshedUrl, false);
+          } else {
+            setPlayingTrackId(null);
+          }
+        });
+      } else {
+        setPlayingTrackId(null);
+      }
+    };
     audioRef.current = audio;
     setPlayingTrackId(trackId);
-    void audio.play().catch(() => setPlayingTrackId(null));
+    void audio.play().catch(() => {
+      if (allowRefresh && album) {
+        void fetchAlbumPreviews(album.name, album.artistName, album.id).then((fresh) => {
+          setPreviews(fresh);
+          const refreshedUrl =
+            fresh.byId[trackId] ?? fresh.byTitle[normalizePreviewKey(trackName)];
+          if (refreshedUrl && refreshedUrl !== previewUrl) {
+            playPreviewUrl(trackId, trackName, refreshedUrl, false);
+          } else {
+            setPlayingTrackId(null);
+          }
+        });
+      } else {
+        setPlayingTrackId(null);
+      }
+    });
+  };
+
+  const handleTogglePreview = (trackId: string, trackName: string, previewUrl: string) => {
+    if (playingTrackId === trackId && audioRef.current) {
+      audioRef.current.pause();
+      setPlayingTrackId(null);
+      return;
+    }
+    playPreviewUrl(trackId, trackName, previewUrl, true);
   };
 
   // 7-day pattern-completion rhythm strip
@@ -302,7 +349,7 @@ export function TodayPage({
   );
 
   return (
-    <div className="relative mx-auto max-w-md px-5 pt-3">
+    <div className="relative mx-auto max-w-md overflow-x-clip px-5 pt-3">
       {/* Multi-Stop 3-Color Atmospheric Ambient Wash */}
       <div
         className="pointer-events-none fixed inset-x-0 top-0 z-0 mx-auto h-[540px] max-w-md transition-all duration-1000 animate-ambient-glow"
@@ -350,7 +397,7 @@ export function TodayPage({
             </div>
 
             {/* Tactile Mystery Jacket + Peeking Vinyl */}
-            <div className="relative flex w-full items-center justify-center py-2">
+            <div className="relative flex w-full items-center justify-center overflow-x-clip py-2">
               <div
                 className={`vinyl-grooves absolute right-2 h-[212px] w-[212px] rounded-full border border-white/[0.08] shadow-2xl transition-all duration-700 ${
                   isSpinning
@@ -462,7 +509,7 @@ export function TodayPage({
             </div>
 
             {/* Frameless Cover Art + Peeking Spinning Vinyl */}
-            <div className="relative flex items-center justify-center py-1">
+            <div className="relative flex items-center justify-center overflow-x-clip py-1">
               <div className="vinyl-grooves animate-vinyl-slow absolute right-2 h-[212px] w-[212px] rounded-full border border-white/[0.08] shadow-2xl">
                 <div
                   className="absolute inset-0 m-auto h-[68px] w-[68px] rounded-full transition-colors duration-700"
@@ -671,7 +718,9 @@ export function TodayPage({
                     <ul className="divide-y divide-white/[0.07]">
                       {album.tracks.map((track) => {
                         const checked = checkedSet.has(track.id);
-                        const previewUrl = previewsByTitle[normalizeAlbumTitle(track.name)];
+                        const previewUrl =
+                          previews.byId[track.id] ??
+                          previews.byTitle[normalizePreviewKey(track.name)];
                         const isPlaying = playingTrackId === track.id;
                         return (
                           <li key={track.id} className="flex items-center gap-2.5 py-2.5">
@@ -711,7 +760,9 @@ export function TodayPage({
                             {previewUrl && (
                               <button
                                 type="button"
-                                onClick={() => handleTogglePreview(track.id, previewUrl)}
+                                onClick={() =>
+                                  handleTogglePreview(track.id, track.name, previewUrl)
+                                }
                                 aria-label={
                                   isPlaying ? `Pause ${track.name}` : `Preview ${track.name}`
                                 }
@@ -738,23 +789,23 @@ export function TodayPage({
                   )}
                 </div>
               ) : (
-                <div className="mt-4 space-y-5 text-sm leading-relaxed text-[#c7c0b6]">
+                <div className="mt-4 min-w-0 space-y-5 break-words text-sm leading-relaxed text-[#c7c0b6]">
                   {linerNotes?.extract && (
-                    <div className="border-l-2 border-[#eb6b47] pl-3.5">
+                    <div className="min-w-0 border-l-2 border-[#eb6b47] pl-3.5">
                       <p className="font-meta mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#eb6b47]">
                         <BookOpen className="h-3.5 w-3.5 shrink-0" />
                         <span>Liner Notes</span>
                       </p>
-                      <p>{linerNotes.extract}</p>
+                      <p className="break-words">{linerNotes.extract}</p>
                     </div>
                   )}
                   {linerNotes?.themes && (
-                    <div className="border-l-2 border-[#6a97ff] pl-3.5">
+                    <div className="min-w-0 border-l-2 border-[#6a97ff] pl-3.5">
                       <p className="font-meta mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#6a97ff]">
                         <Sparkles className="h-3.5 w-3.5 shrink-0" />
                         <span>Themes &amp; Meaning</span>
                       </p>
-                      <p>{linerNotes.themes}</p>
+                      <p className="break-words">{linerNotes.themes}</p>
                     </div>
                   )}
                   {linerNotes?.pageUrl && (

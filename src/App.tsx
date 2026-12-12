@@ -11,7 +11,7 @@ import {
   type CloudSyncStatus,
 } from './lib/cloudSync';
 import { toLocalDateKey } from './lib/dates';
-import { normalizeAlbumTitle, pickDailyAlbum } from './lib/recommender';
+import { isDeluxeEdition, normalizeAlbumTitle, pickDailyAlbum } from './lib/recommender';
 import {
   fetchCatalogAlbumTracks,
   fetchCatalogArtistAlbums,
@@ -307,31 +307,39 @@ export default function App() {
   }, [todayAlbum, spotifyConnected, settings.spotifyClientId]);
 
   // Resolve exact Spotify album URL (/album/{id}) for today's pick so "Listen Now" opens
-  // directly to the album page instead of a search screen (1 lightweight call, cached in IndexedDB).
+  // directly to the right edition (including Deluxe) instead of a search screen.
   useEffect(() => {
-    if (
-      !todayAlbum ||
-      todayAlbum.source === 'demo' ||
-      !spotifyConnected ||
-      todayAlbum.spotifyUrl.includes('/album/')
-    ) {
+    if (!todayAlbum || todayAlbum.source === 'demo' || !spotifyConnected) {
+      return;
+    }
+    const needsUpgrade =
+      !todayAlbum.spotifyUrl.includes('/album/') ||
+      (isDeluxeEdition(todayAlbum.name) && (todayAlbum.spotifyUrlVersion ?? 0) < 2);
+    if (!needsUpgrade) {
       return;
     }
     let cancelled = false;
-    resolveSpotifyAlbumUrl(settings.spotifyClientId, todayAlbum.name, todayAlbum.artistName).then(
-      async (exactUrl) => {
-        if (cancelled || !exactUrl) return;
-        const updated: Album = { ...todayAlbum, spotifyUrl: exactUrl };
-        await putAlbum(updated);
-        if (!cancelled) {
-          setAlbums((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-        }
-      },
-    );
+    resolveSpotifyAlbumUrl(
+      settings.spotifyClientId,
+      todayAlbum.name,
+      todayAlbum.artistName,
+      settings.excludeDeluxeLive,
+    ).then(async (exactUrl) => {
+      if (cancelled || !exactUrl) return;
+      const updated: Album = {
+        ...todayAlbum,
+        spotifyUrl: exactUrl,
+        spotifyUrlVersion: 2,
+      };
+      await putAlbum(updated);
+      if (!cancelled) {
+        setAlbums((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+      }
+    });
     return () => {
       cancelled = true;
     };
-  }, [todayAlbum, spotifyConnected, settings.spotifyClientId]);
+  }, [todayAlbum, spotifyConnected, settings.spotifyClientId, settings.excludeDeluxeLive]);
 
   const runBidirectionalSync = useCallback(
     async (opts?: { forcePull?: boolean; showFeedback?: boolean }) => {
@@ -994,7 +1002,7 @@ export default function App() {
   }
 
   return (
-    <div className="analog-grain min-h-dvh bg-[#09080c] text-[#f5f2eb]">
+    <div className="analog-grain min-h-dvh overflow-x-clip bg-[#09080c] text-[#f5f2eb]">
       <TopBar
         todayKey={todayKey}
         streak={streak}

@@ -36,6 +36,7 @@ export interface Album {
   imageUrl?: string;
   accentColor?: string; // "r, g, b" fallback for ambient glow
   spotifyUrl: string;
+  spotifyUrlVersion?: number;
   genres: string[];
   popularityScore: number; // 0-100 normalized
   tracks: TrackSummary[];
